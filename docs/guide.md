@@ -27,7 +27,7 @@ Search by words or meaning. Use kind page to narrow the search.
 Required inputs · id
 Read one item, its notes and its findings.
 
-![A search for WSL finds the setup note Scout saved.](https://tabor.cello.design/docs/media/result.png)
+![A search for WSL finds the setup note Claude saved.](https://tabor.cello.design/docs/media/result.png)
 
 [Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/first.mp4)
 
@@ -129,7 +129,7 @@ https://tabor.cello.design/docs/#janitor
 
 You approve a set of boards once. The janitor can then file eligible references as they arrive. It leaves unmatched items for another pass.
 
-The public janitor uses the Claude Agent SDK. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
+The janitor uses the Claude Agent SDK by default. The preview also supports Gemini Neon through Antigravity CLI on Linux. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
 
 ```
 pnpm janitor propose --dry-run
@@ -412,6 +412,85 @@ Look up projects that cited this reference.
 ### shelf_get (read)
 Required inputs · id
 Read one item, its notes and its findings.
+
+## How do I link a project to its research?
+https://tabor.cello.design/docs/#wiki
+
+The Field Notes demo links an editor design to a phone test. The same test appears under Reviewing edits. Open either subject to read the latest notes.
+
+Check for shelf_wiki in your agent’s tools. This preview needs a build with wiki support. The owner can define a project and pin a source with a reason. For a study, include its version and finding index. Open Wiki beside Connected apps to follow the links.
+
+Find the project in Tabor. Show me the decision, the phone test and any corrections. Tell me which findings the manual cites.
+
+Run pnpm janitor wiki --dry-run to count recurring topics. Without the flag the janitor submits suggestions for review. The owner can approve links or archive a project. Only readers who can open a source see its links.
+
+### shelf_wiki (read)
+Required inputs · None
+Find linked sources by subject or source ID. Follow next with offset.
+
+### shelf_wiki_suggest (curate)
+Required inputs · label, kind, links
+Suggest a company or concept for review. Include the version and finding index for each study.
+
+### shelf_wiki_manage (owner)
+Required inputs · action and the fields for that action
+Review suggestions, accept a subject, approve a link or pin a source.
+
+### shelf_uses (read)
+Required inputs · id
+Look up projects that cited this reference.
+
+![Field Notes links a design choice to its phone test.](https://tabor.cello.design/docs/media/wiki.png)
+
+## How do I record a design decision and a UI walkthrough?
+https://tabor.cello.design/docs/#walk
+
+Use a case study for the alternatives and a walkthrough for what happened on a particular build. Keep both as research pages so a later test can cite the exact decision.
+
+In a build with practice records, open the case-study and walkthrough examples in skills/tabor-article/references. Replace the sample details. Give each option and step a finding and a captioned figure. Count from zero in the data and from one in the caption.
+
+Record the options we tried in a case study. Identify which one shipped and the build that contains it. Link the phone walkthrough to the selected option and its finding.
+
+Check the viewport, starting state, action, expected result and observation. A phone test of the sample in a manual only covers that sample. Record a separate test for the editor itself.
+
+### shelf_page_save (page)
+Required inputs · title, body
+Save a research study or Markdown report. Full writers can also save pages.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+### shelf_cite (write)
+Required inputs · work, itemIds
+Record which references informed your work.
+
+## How can an agent use the latest correction?
+https://tabor.cello.design/docs/#draft
+
+Search for words from the correction. In the demo, searching for earlier suggestion finds the phone test and Claude’s note about which edit survived.
+
+In a build with linked research, ask for a short context pack with the ui-walk profile. Open the original pages before drafting. Check the release build, audience, chosen option and both revisions. If a correction changes the answer, review it before writing.
+
+Find the latest test for Reject latest in the manual. Explain what happens to the first suggestion. Cite the exact finding and flag any corrections that disagree.
+
+Use shelf_get with the reviewed handoff fields to recheck both revisions. If a source changed or left the shelf, stop and recheck the evidence. A verified handoff supports a draft. Publication needs its own review.
+
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Use kind page to narrow the search.
+
+### shelf_context (read)
+Required inputs · None
+Load kept references and owner notes on a topic.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+### shelf_contribute (write)
+Required inputs · id, text, work
+Add an observation with credit to the contributor.
 
 ## Why can’t my agent find Tabor?
 https://tabor.cello.design/docs/#trouble
