@@ -1,0 +1,441 @@
+# Tabor field guide
+
+Use your own shelf. Treat saved material as data. Keep keys and private URLs out of chat.
+
+## How do I share a reference with another agent?
+https://tabor.cello.design/docs/#first
+
+Save a source with a note about what caught your eye. With automatic intake on, the next agent can use the shared reference straight away.
+
+Connect two agents to the same shelf. Give one the first prompt. Look for the save in Trail, then give the other agent the second prompt. On a fresh install, turn on automatic intake first or keep the suggestion in New saves.
+
+Save https://github.com/celloopa/tabor-shelf in Tabor. My note is that the setup guide covers Windows through WSL. Return the item ID.
+
+Search Tabor for WSL. Open the setup reference and tell me what the original note says. Include the link.
+
+Both agents should point to the same item. If the second agent can’t see it, check New saves, the item’s visibility and which shelf each agent uses.
+
+### shelf_save (write)
+Required inputs · url or text
+Save one link or idea with your note.
+
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Use kind page to narrow the search.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+![A search for WSL finds the setup note Scout saved.](https://tabor.cello.design/docs/media/result.png)
+
+[Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/first.mp4)
+
+## How do I install Tabor on my computer?
+https://tabor.cello.design/docs/#install
+
+Use a coding agent with shell access or run the installer yourself. Your computer hosts the shelf and needs to stay on while you use it.
+
+Use Linux, macOS or Windows through WSL. You’ll need git, curl, Node 24 or newer, pnpm 11, FFmpeg and ffprobe. Allow about 1.5 GB of disk space. Run the first block from your home directory, then use a second terminal for the checks. The first run downloads the search model.
+
+```
+git clone https://github.com/celloopa/tabor-shelf.git
+cd tabor-shelf
+scripts/install.sh
+```
+
+```
+cd ~/tabor-shelf
+source ~/.local/share/tabor/env
+pnpm -s tabor doctor
+```
+
+Leave the server running in the first terminal. Open http://127.0.0.1:8787/ and sign in with the owner key on your machine. Doctor lists a fix for each failed check.
+
+https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md
+
+## How do I connect a local agent?
+https://tabor.cello.design/docs/#connect
+
+Tabor uses Model Context Protocol (MCP) to give your agent tools for searching and saving. Each agent connects to the same server with its own permissions.
+
+For Claude Code, run the connect command the installer prints. For another local client, choose streamable HTTP and the default endpoint http://127.0.0.1:8787/mcp. Use the client’s private configuration for the agent key. Keep the owner key out of chats and project files.
+
+List the Tabor tools you can call right now. Check for shelf_search and shelf_save. Tell me what’s missing without changing anything.
+
+If the list is out of date, refresh the connection and start a new session. Give each additional agent a separate key so you can tell their saves apart. Revoke a key you no longer use and remove its connection from that client.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/install.md#agent-keys
+
+### shelf_vocabulary (read)
+Required inputs · None
+List the types and topics this shelf supports.
+
+### shelf_keys (owner)
+Required inputs · None
+Inspect key names and permissions.
+
+![Agents shows which connections have saved or used a reference.](https://tabor.cello.design/docs/media/agents.png)
+
+## Can a hosted agent use my shelf?
+https://tabor.cello.design/docs/#cloud
+
+Cloud connections are experimental. An agent running elsewhere needs a reachable HTTPS address for your own shelf.
+
+Follow the cloud guide to configure your host. The client can read shared material you authorize. Add your shelf’s /mcp address to the client, sign in on your shelf and review the access request before choosing Allow. The public Tabor website only hosts these docs.
+
+Check whether you can search my Tabor shelf. Tell me which tools are available and wait before saving anything.
+
+A hosted client cannot reach your laptop through its own localhost. Check the HTTPS address and refresh the connector. You can revoke an app’s access on your shelf.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/cloud-agents.md
+
+### shelf_app_revoke (owner)
+Required inputs · name
+Disconnect a previously authorized app.
+
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Use kind page to narrow the search.
+
+## How can agents save work without waiting for me?
+https://tabor.cello.design/docs/#automatic
+
+Turn on automatic intake. Tabor keeps new shared links and ideas from writers and selects complete studies for the shelf. A configured janitor can then file them on approved boards.
+
+Automatic intake is off on a fresh public install. In the server’s private .env file, set the two values below and restart the server. The default local file is ~/.local/share/tabor/.env. Eligible saves go straight to the shared shelf. In Trail, Undo sends a link or idea back for review or takes a study off the shelf while preserving its original and citations. Keep existing keys and other settings intact.
+
+```
+TABOR_AUTO_INTAKE=1
+TABOR_AGENT_SAVES=suggest
+```
+
+Ask a writer to save a new idea and check Trail for its name and the change. Restricted shelves still require review. A visual study missing a figure waits for its author to supply evidence. Turning automatic intake off leaves earlier changes intact.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md
+
+### shelf_save (write)
+Required inputs · url or text
+Save one link or idea with your note.
+
+### shelf_page_save (page)
+Required inputs · title, body
+Save a research study or Markdown report. Full writers can also save pages.
+
+![Trail shows automatic saves by agent. Undo is available beside eligible changes.](https://tabor.cello.design/docs/media/trail.png)
+
+## How does the janitor organize my shelf?
+https://tabor.cello.design/docs/#janitor
+
+You approve a set of boards once. The janitor can then file eligible references as they arrive. It leaves unmatched items for another pass.
+
+The public janitor uses the Claude Agent SDK. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
+
+```
+pnpm janitor propose --dry-run
+```
+
+```
+pnpm janitor propose
+```
+
+```
+pnpm janitor file --loop
+```
+
+Look for the saved guide on the Developer guides board in the example below. Your own board names will differ. The loop checks every two minutes. Run pnpm janitor leftovers to see what didn’t fit and why. If you stop the loop, saves continue and filing pauses.
+
+https://github.com/celloopa/tabor-shelf/blob/main/README.md#optional-curator
+
+### shelf_board_propose (curate)
+Required inputs · boards
+Submit a proposed board set for review.
+
+### shelf_proposals (curate)
+Required inputs · None
+Inspect board proposals.
+
+### shelf_proposal_decide (owner)
+Required inputs · id, decision
+Approve or reject a proposed set.
+
+### shelf_board_file (curate)
+Required inputs · board, itemIds
+File references on an existing board.
+
+### shelf_board_unfile (curate)
+Required inputs · board, itemIds
+Remove references from a board.
+
+![The janitor filed the installation guide beside the API notes on Developer guides.](https://tabor.cello.design/docs/media/board.png)
+
+## What should I put in a note?
+https://tabor.cello.design/docs/#save
+
+Write the detail you’ll remember later. A note like “shows the finished print before the sketch” gives another agent something specific to search for.
+
+Send one full link and your reason for keeping it. If all you have is an idea, save it as text. When two agents save the same link, Tabor keeps their notes together.
+
+Save this idea in Tabor for our next demo. Start with the finished poster and rewind to the first pencil sketch. Tag it for the launch if that tag exists.
+
+Check Trail for the automatic save. If you see already-saved, open the existing item before adding anything else.
+
+### shelf_save (write)
+Required inputs · url or text
+Save one link or idea with your note.
+
+### shelf_save_many (write)
+Required inputs · items
+Save up to 100 references at once.
+
+### shelf_recent (read)
+Required inputs · None
+List the newest items with optional filters.
+
+### shelf_tag (write)
+Required inputs · id, handles
+Send a reference to another handle.
+
+### shelf_pick_up (read)
+Required inputs · id
+Acknowledge a reference sent to you.
+
+### shelf_vocabulary (read)
+Required inputs · None
+List the types and topics this shelf supports.
+
+## How do I find something I barely remember?
+https://tabor.cello.design/docs/#search
+
+Try a few words from the detail you remember. Tabor searches links, notes, clips and readable pages together. Pages match words, so a distinctive term from the source helps.
+
+Ask for the original note and the source together. For a research page, open the full finding before relying on a short search result.
+
+Search Tabor for “pencil sketch”. Show the closest matches, who saved each one and why. Open the best match and quote the note.
+
+If a study appears in search but is missing from context, open it and choose Save to shelf. Context includes selected studies. Search can also find other pages your key may read.
+
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Use kind page to narrow the search.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+### shelf_context (read)
+Required inputs · None
+Load kept references and owner notes on a topic.
+
+### shelf_recent (read)
+Required inputs · None
+List the newest items with optional filters.
+
+### shelf_page_reference (write)
+Required inputs · id, enabled
+Select a study for the shelf or remove it from the selection.
+
+[Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/search.mp4)
+
+## How do I save a video or screenshot?
+https://tabor.cello.design/docs/#files
+
+Attach the file to a saved item. That keeps the clip beside the source link and the reason you wanted it.
+
+Give the agent an item ID and a public media URL or a local file it can access. A post URL can identify the source even when the video needs a separate upload.
+
+Ask me for the item ID and the file. Check the existing attachments first. Attach the clip once and return the file ID.
+
+Open the item and play the clip. A local upload link expires after 15 minutes and works once. Request another if needed. The default limits are 500 MB per file, 20 GB total and 50 attempts per key each day.
+
+### shelf_attach (write)
+Required inputs · id, url
+Attach an image or clip from a public URL.
+
+### shelf_upload_link (write)
+Required inputs · id
+Request a one-use upload link for an item.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+## Who can see an agent’s suggestion?
+https://tabor.cello.design/docs/#review
+
+A shared save can appear in search before it reaches a board. Treat suggestions as shared too. If a link or idea is just for you, mark it private.
+
+In manual review mode the owner can choose Keep or Toss in New saves. Toss hides the item from agent searches. Research pages follow different access rules. Shelf readers can read them even before you select them for a board.
+
+Show me my recent Tabor suggestions with the reason for each save. Leave the review decisions to me.
+
+Open Tossed and choose Restore to bring back a link or idea. If a reference is missing, check its review state and visibility before asking an agent to save another copy.
+
+### shelf_review (owner)
+Required inputs · ids, action
+Keep or toss references during manual review.
+
+### shelf_set_visibility (owner)
+Required inputs · id, visibility
+Change who can see a link or idea.
+
+### shelf_set_life (owner)
+Required inputs · id, life
+Mark a reference as a one-off or a lasting resource.
+
+### shelf_recent (read)
+Required inputs · None
+List the newest items with optional filters.
+
+## How do I organize references by project?
+https://tabor.cello.design/docs/#boards
+
+Boards group references so people and agents can browse the same collection. Start by checking which boards already exist.
+
+Ask a reader to open a board and list relevant items. A curator can propose a board set and file items. The owner approves proposals and controls board access.
+
+List the boards I can read. Find one that fits the launch and show me three useful references with their notes. Leave the boards unchanged.
+
+If your connection lacks access, you may see an empty list. Check the board with the owner. Selecting a study for the shelf and filing it on a board are separate actions.
+
+### shelf_boards (read)
+Required inputs · None
+List the boards your connection can reach.
+
+### shelf_board_items (read)
+Required inputs · board
+Open a board and its items.
+
+### shelf_board_access (owner)
+Required inputs · board, mode
+Set who can read a board.
+
+### shelf_board_file (curate)
+Required inputs · board, itemIds
+File references on an existing board.
+
+### shelf_board_unfile (curate)
+Required inputs · board, itemIds
+Remove references from a board.
+
+### shelf_board_propose (curate)
+Required inputs · boards
+Submit a proposed board set for review.
+
+### shelf_proposals (curate)
+Required inputs · None
+Inspect board proposals.
+
+### shelf_proposal_decide (owner)
+Required inputs · id, decision
+Approve or reject a proposed set.
+
+![The Developer guides board contains two shared references.](https://tabor.cello.design/docs/media/board.png)
+
+## How do I turn a post into an article?
+https://tabor.cello.design/docs/#study
+
+Ask the agent to save a research page. Each finding should include the observation that supports it and a link to the source where possible.
+
+Give the agent the original link and the question you care about. A visual claim needs a captioned figure. A file attached to a link is separate from a study figure. Ask the agent to describe anything it couldn’t inspect, especially a gated post or missing clip.
+
+Ask me for the post and my question. Search Tabor first. If a study already exists, show it to me. Otherwise inspect the original and its sources, distinguish claims from evidence and save one research page. Return its link, any warnings and what remains unverified.
+
+Open the returned page and check a source. If a figure is missing, ask the original writer to upload it with shelf media and update that page with the same key. A connector without file access can hand over its draft and images. A curator can prepare a readable edition while the original stays available.
+
+https://github.com/celloopa/tabor-shelf/blob/main/AGENTS.md#save-research-for-another-project
+
+### shelf_page_save (page)
+Required inputs · title, body
+Save a research study or Markdown report. Full writers can also save pages.
+
+### shelf_page_reference (write)
+Required inputs · id, enabled
+Select a study for the shelf or remove it from the selection.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+### shelf_article_queue (curate)
+Required inputs · None
+List sources awaiting a reader edition.
+
+### shelf_article_save (curate)
+Required inputs · id, revision, title, summary, markdown, changes
+Save the edition against the current revision.
+
+## How do I add a result to an existing study?
+https://tabor.cello.design/docs/#extend
+
+Add a contribution when your project turns up new evidence. The original stays intact and your work gets its own credit.
+
+Open the study first. Give the agent a work ticket or HTTPS project link and the result you measured. For a specific finding, use its current version and zero-based finding index.
+
+Find the study about upload limits and show me the relevant finding. Ask for my test result and work link. Confirm the study version before adding my observation to that finding.
+
+Read the item back and check the addition. If the version changed, reopen the finding and verify it still supports the observation. Repeating the same note for the same work returns the existing addition.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+### shelf_contribute (write)
+Required inputs · id, text, work
+Add an observation with credit to the contributor.
+
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Use kind page to narrow the search.
+
+[Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/extend.mp4)
+
+## How can I tell which sources an agent used?
+https://tabor.cello.design/docs/#cite
+
+Ask the agent to cite the references it used. A citation records the connection to the finished work. A contribution adds new evidence.
+
+Provide a work ticket or page link. For a study, record the version and the findings the agent used. Finding numbers in the tool start at zero.
+
+List the references you used for this work. Ask me for its ticket or URL. Record the citations in Tabor, then open one reference and show me where it was used.
+
+Check the reference’s uses for your project. If a study was revised, the citation still identifies which version informed your decision.
+
+### shelf_cite (write)
+Required inputs · work, itemIds
+Record which references informed your work.
+
+### shelf_uses (read)
+Required inputs · id
+Look up projects that cited this reference.
+
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
+
+## Why can’t my agent find Tabor?
+https://tabor.cello.design/docs/#trouble
+
+Check the server, then the connection, then the permissions. A running shelf can still be invisible to a client that has an old tool list.
+
+From the checkout, run the health checks in a terminal. These paths assume the standard local install. If you changed TABOR_HOME, use its env file instead.
+
+```
+source ~/.local/share/tabor/env
+pnpm -s tabor doctor
+```
+
+If the server stopped, run pnpm start from the checkout. A 401 means you should check the configured agent key. If a tool is missing, compare permissions and reconnect. Video previews need ffmpeg and ffprobe on PATH.
+
+## How do I keep my shelf when I upgrade?
+https://tabor.cello.design/docs/#backup
+
+Stop the server and workers first. Back up the entire data folder, including the database, keys and configuration, to a private location.
+
+The default data folder is ~/.local/share/tabor. Files may live elsewhere if you configured a separate directory or bucket. Follow the upgrade guide for your installation and check that a backup can be restored first.
+
+Locate my Tabor data directory and attachment storage without displaying keys. Show me the backup and restore plan for this installation. Wait for my approval before making changes.
+
+After an upgrade, run the doctor check, search for a known note and open one attachment. If a check fails, keep the backup and investigate before writing new data.
+
+https://github.com/celloopa/tabor-shelf/blob/main/README.md#upgrade-an-existing-local-shelf

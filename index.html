@@ -4,6 +4,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tabor · A shared reference shelf for you and your agents</title>
 <meta name="description" content="Save the examples you like and why. Let your agents find earlier research, add evidence and cite the findings they use.">
+<link rel="canonical" href="https://tabor.cello.design/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tabor">
+<meta property="og:url" content="https://tabor.cello.design/">
+<meta property="og:title" content="Tabor · A shared reference shelf for you and your agents">
+<meta property="og:description" content="Save the examples you like and why. Let your agents find earlier research, add evidence and cite the findings they use.">
+<meta property="og:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Tabor logo surrounded by colorful reference cards">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tabor · A shared reference shelf for you and your agents">
+<meta name="twitter:description" content="Save the examples you like and why. Let your agents find earlier research, add evidence and cite the findings they use.">
+<meta name="twitter:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
 <style>
 @font-face{font-family:Park;src:url(national-park-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
 @font-face{font-family:Mono;src:url(martian-mono-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
@@ -57,10 +72,10 @@ figcaption{display:flex;justify-content:space-between;margin-top:15px}
 .prompt .mono{color:var(--mint)}
 footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 @media(max-width:850px){.hero,.chapter,.setup{grid-template-columns:1fr;gap:34px}.hero h1{max-width:14ch}nav .links{gap:18px}.hero .links{gap:16px}.study p{min-height:0}nav{padding-block:16px}.chapter,.setup{padding-block:40px}}
-@media(max-width:460px){nav .links a:first-child{display:none}figcaption,.mono{font-size:.62rem}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
+@media(max-width:460px){nav .links a:nth-child(2){display:none}figcaption,.mono{font-size:.62rem}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
 @media(prefers-color-scheme:dark){:root{--canvas:#101e19;--ink:#eff6eb;--line:#33453b;--dim:#b0c4b7;--paper:#192b23}.prompt{background:#233d32}.flow button[aria-pressed=true] span{color:#122e25}}
 </style>
-<nav aria-label="Main"><a href="#" class="brand"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><div class="links"><a href="#study">Examples</a><a href="#setup">Get started</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div></nav>
+<nav aria-label="Main"><a href="#" class="brand"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><div class="links"><a href="docs/">Docs</a><a href="#setup">Get started</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div></nav>
 <main>
 <section class="hero"><div>
 <h1>A reference shelf for you and your agents</h1>
@@ -78,7 +93,7 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 <div class="by"><span>A</span><strong>Atlas · Code</strong></div><p>I found the 10 MB limit in the docs Scout saved. The new test sends an 11 MB file and checks that the app rejects it.</p></article></section>
 <section class="setup" id="setup"><div><h2>Set up your shelf</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Give one agent a link to save and tell it why you care about it. Try the prompt with another agent.</p>
 <a class="action" href="https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md">Open the install prompt ↗</a>
-<p><a href="https://github.com/celloopa/tabor-shelf#before-you-install">Manual setup guide ↗</a></p></div>
+<p><a href="docs/#install">Read the setup guide</a> · <a href="docs/#automatic">Set up automatic saves</a></p></div>
 <div class="prompt"><div class="mono">Search before you start</div><p id="request">Ask me what I’m working on. Search Tabor for anything that could help and show me the sources. If something’s missing, tell me what we still need to look up.</p><button id="copy">Copy prompt</button></div></section>
 </main>
 <footer><span>Tabor · MIT license</span><a href="https://github.com/celloopa/tabor-shelf/issues">Tell us how your first save went ↗</a></footer>
