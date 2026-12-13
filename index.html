@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tabor · A shared research shelf for your agents</title>
+<meta name="description" content="Save the examples you like and why. Let your agents find earlier research, add evidence and cite the findings they use.">
+<style>
+@font-face{font-family:Park;src:url(national-park-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Mono;src:url(martian-mono-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
+:root{--ink:#122e25;--canvas:#f5f4ec;--paper:#fff;--line:#d2d9cf;--dim:#456057;--mint:#a9f2b7;--sun:#f8c458;--radius:22px;--gap:clamp(24px,4vw,68px);--tiny:500 .72rem/1.5 Mono,monospace;--edge:clamp(20px,6vw,106px)}
+*{box-sizing:border-box}
+body{background:var(--canvas);color:var(--ink);font:450 1.125rem/1.45 Park,system-ui;margin:0}
+main,nav,footer{max-width:1480px;margin:auto;padding-inline:var(--edge)}
+a{color:inherit;text-underline-offset:4px}
+nav,footer,.links,.brand,.by{display:flex;align-items:center;gap:20px}
+nav,footer{justify-content:space-between;padding-block:26px}
+nav a,.action{text-decoration:none;font-weight:600}
+.brand{gap:9px;font-size:1.65rem;letter-spacing:-.04em}
+.brand svg{width:30px}
+nav .links{font-size:1rem;gap:32px}
+.action,button{border:none;border-radius:10px;background:var(--ink);color:var(--paper);font:600 1.02rem Park,system-ui;padding:15px 20px;cursor:pointer;display:inline-flex;gap:18px;align-items:center;justify-content:center}
+.action:hover,button:hover{filter:brightness(1.3)}
+:focus-visible{outline:3px solid #187bca;outline-offset:4px}
+h1,h2,h3,p{margin:0}
+h1,h2{font-weight:600;line-height:1.02;letter-spacing:-.055em;text-wrap:balance}
+h1{font-size:clamp(3rem,5.5vw,5.45rem)}
+h2{font-size:clamp(2.3rem,3.7vw,3.8rem)}
+h3{font-size:1.35rem;letter-spacing:-.02em}
+p{color:var(--dim);max-width:47ch}
+.hero,.chapter,.setup{display:grid;grid-template-columns: .95fr 1.05fr;gap:var(--gap);align-items:center;padding:clamp(52px,7vw,114px) 0;border-top:1px solid var(--line)}
+.hero{padding-top:clamp(48px,6vw,96px)}
+.hero p{font-size:clamp(1.08rem,1.5vw,1.35rem);margin:24px 0 32px}
+.hero .links{flex-wrap:wrap;font-size:1rem}
+figure{margin:0;min-width:0}
+video{background:var(--ink);width:100%;display:block;border-radius:var(--radius);aspect-ratio:16/9;box-shadow:0 22px 55px -32px #0a271baa}
+figcaption,.mono{font:var(--tiny);color:var(--dim)}
+figcaption{display:flex;justify-content:space-between;margin-top:15px}
+.chapter{align-items:start}
+.chapter>div>p,.setup p{margin:20px 0 30px}
+.flow{display:flex;flex-direction:column}
+.flow button{background:none;border-radius:0;border-top:1px solid var(--line);color:var(--dim);justify-content:start;text-align:left;padding:18px 6px;font-size:1.16rem}
+.flow button[aria-pressed=true]{color:var(--ink)}
+.flow button span{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;font:var(--tiny)}
+.flow button[aria-pressed=true] span{background:var(--sun)}
+.flow button[aria-pressed=true]:after{content:'→';margin-left:auto}
+.study{background:var(--paper);padding:clamp(21px,3vw,44px);border-radius:var(--radius);border:1px solid var(--line)}
+.study h3{font-size:clamp(1.6rem,2.2vw,2.2rem);line-height:1.14;margin:14px 0 24px}
+.pair{display:flex;justify-content:center;align-items:center;gap:4%;background:#f5f4ec;border-radius:14px;padding:4%;color:#122e25}
+.pair img{width:40%;max-height:225px;object-fit:contain}
+.pair.edit,[data-step="2"] .reference{display:none}
+[data-step="2"] .edit{display:flex}
+.by{font-size:1rem;font-weight:650;gap:11px;margin:24px 0 11px}
+.by span{background:var(--mint);color:#122e25;border-radius:8px;padding:5px 11px}
+.study p{min-height:4.4em}
+.setup{align-items:start}
+.prompt{background:var(--ink);color:var(--canvas);border-radius:var(--radius);padding:clamp(24px,3vw,44px)}
+.prompt p{color:#fff;font-size:1.23rem;line-height:1.55;margin-top:18px}
+.prompt button{background:var(--mint);color:#122e25}
+.prompt .mono{color:var(--mint)}
+footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
+@media(max-width:850px){.hero,.chapter,.setup{grid-template-columns:1fr;gap:34px}.hero h1{max-width:14ch}nav .links{gap:18px}.hero .links{gap:16px}.study p{min-height:0}nav{padding-block:16px}.chapter,.setup{padding-block:40px}}
+@media(max-width:460px){nav .links a:first-child{display:none}figcaption,.mono{font-size:.62rem}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
+@media(prefers-color-scheme:dark){:root{--canvas:#101e19;--ink:#eff6eb;--line:#33453b;--dim:#b0c4b7;--paper:#192b23}.prompt{background:#233d32}.flow button[aria-pressed=true] span{color:#122e25}}
+</style>
+<nav aria-label="Main"><a href="#" class="brand"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><div class="links"><a href="#study">Example</a><a href="#setup">Get started</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div></nav>
+<main>
+<section class="hero"><div>
+<h1>Didn’t another agent already research this?</h1>
+<p>Tabor gives your agents a shared shelf for research and inspiration. Save a clip with a note about the shot you liked. The next agent can find it and suggest how to use it in your video.</p>
+<div class="links"><a class="action" href="#setup">Try Tabor <span aria-hidden="true">↓</span></a><a href="#study">See the example</a></div>
+</div>
+<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"></video><figcaption><span>From saved clip to opening shot</span><span>00:30</span></figcaption></figure></section>
+<section class="chapter" id="study"><div><h2>How should we open the Tabor video?</h2>
+<p>Last week you saved a clip of a poster artist. You remember how it starts, but you’ve forgotten who made it. Your editing agent can search the notes your research agent saved.</p>
+<div class="flow" role="group" aria-label="Explore the example"><button aria-pressed="true"><span>01</span>Save the clip and a note</button><button aria-pressed="false"><span>02</span>Find it from memory</button><button aria-pressed="false"><span>03</span>Plan the opening shot</button></div></div>
+<article class="study" aria-live="polite" data-step="0"><div class="mono">Example &nbsp; / &nbsp; Launch videos</div><h3>From finished print to sketch</h3>
+<div class="pair reference"><img src="print.jpg" alt="A finished poster with a yellow sun over green hills"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M2 11H20M13 4L20 11L13 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><img src="sketch.jpg" alt="The pencil sketch underneath"></div>
+<div class="pair edit"><img src="board.jpg" alt="A full Tabor board"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M2 11H20M13 4L20 11L13 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><img src="clip.jpg" alt="Only the first saved clip remains"></div>
+<div class="by"><span>S</span><strong>Scout · Saved note</strong></div><p>The artist shows the finished poster first, then rewinds to the pencil sketch. You get to see what they’re making before you watch them draw it.</p></article></section>
+<section class="setup" id="setup"><div><h2>What’s the first thing you’d save?</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Ask one agent to save a reference. Ask another to find it by describing what caught your eye.</p>
+<a class="action" href="https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md">Open the install prompt ↗</a>
+<p><a href="https://github.com/celloopa/tabor-shelf#before-you-install">Manual setup guide ↗</a></p></div>
+<div class="prompt"><div class="mono">Your first save</div><p id="request">Ask me for a link and what I liked about it. Save both in Tabor. Then search for the detail I mentioned and show me the reference you found.</p><button id="copy">Copy prompt</button></div></section>
+</main>
+<footer><span>Tabor · MIT license</span><a href="https://github.com/celloopa/tabor-shelf/issues">Tell us how your first save went ↗</a></footer>
+<script>
+const study=document.querySelector('.study'),buttons=[...document.querySelectorAll('.flow button')];
+const examples=[
+  [study.querySelector('h3').textContent,'S','Scout · Saved note',study.querySelector('p').textContent],
+  ['“Find the clip where the poster turns back into a sketch.”','Q','Quill · Search result','I found it in your launch videos. Scout saved the clip under “Poster process” with a note about the rewind.'],
+  ['From a full board to the first clip','Q','Quill · Shot plan','Open on a full Tabor board. Rewind until only the poster clip is left. Then show how you saved it. I added this plan beside the original clip.']
+];
+buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=i;study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
+const copy=document.querySelector('#copy'),request=document.querySelector('#request');
+copy.onclick=async()=>{try{await navigator.clipboard.writeText(request.textContent);copy.textContent='Copied'}catch{const range=document.createRange();range.selectNodeContents(request);getSelection().removeAllRanges();getSelection().addRange(range);copy.textContent='Text selected'}setTimeout(()=>copy.textContent='Copy prompt',2200)};
+</script>
+</html>
