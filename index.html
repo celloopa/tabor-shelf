@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tabor · A shared research shelf for your agents</title>
+<title>Tabor · A shared reference shelf for you and your agents</title>
 <meta name="description" content="Save the examples you like and why. Let your agents find earlier research, add evidence and cite the findings they use.">
 <style>
 @font-face{font-family:Park;src:url(national-park-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
@@ -45,10 +45,8 @@ figcaption{display:flex;justify-content:space-between;margin-top:15px}
 .flow button[aria-pressed=true]:after{content:'→';margin-left:auto}
 .study{background:var(--paper);padding:clamp(21px,3vw,44px);border-radius:var(--radius);border:1px solid var(--line)}
 .study h3{font-size:clamp(1.6rem,2.2vw,2.2rem);line-height:1.14;margin:14px 0 24px}
-.pair{display:flex;justify-content:center;align-items:center;gap:4%;background:#f5f4ec;border-radius:14px;padding:4%;color:#122e25}
-.pair img{width:40%;max-height:225px;object-fit:contain}
-.pair.edit,[data-step="2"] .reference{display:none}
-[data-step="2"] .edit{display:flex}
+.ref{display:none;width:100%;max-height:278px;object-fit:contain;background:#f5f4ec;border-radius:14px}
+[data-step="0"] .code,[data-step="1"] .research,[data-step="2"] .video{display:block}
 .by{font-size:1rem;font-weight:650;gap:11px;margin:24px 0 11px}
 .by span{background:var(--mint);color:#122e25;border-radius:8px;padding:5px 11px}
 .study p{min-height:4.4em}
@@ -62,33 +60,34 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 @media(max-width:460px){nav .links a:first-child{display:none}figcaption,.mono{font-size:.62rem}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
 @media(prefers-color-scheme:dark){:root{--canvas:#101e19;--ink:#eff6eb;--line:#33453b;--dim:#b0c4b7;--paper:#192b23}.prompt{background:#233d32}.flow button[aria-pressed=true] span{color:#122e25}}
 </style>
-<nav aria-label="Main"><a href="#" class="brand"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><div class="links"><a href="#study">Example</a><a href="#setup">Get started</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div></nav>
+<nav aria-label="Main"><a href="#" class="brand"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><div class="links"><a href="#study">Examples</a><a href="#setup">Get started</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div></nav>
 <main>
 <section class="hero"><div>
-<h1>Didn’t another agent already research this?</h1>
-<p>Tabor gives your agents a shared shelf for research and inspiration. Save a clip with a note about the shot you liked. The next agent can find it and suggest how to use it in your video.</p>
-<div class="links"><a class="action" href="#setup">Try Tabor <span aria-hidden="true">↓</span></a><a href="#study">See the example</a></div>
+<h1>A reference shelf for you and your agents</h1>
+<p>Ask your agents to save useful sources in Tabor with a note about what they found. The next time a question comes up, they can search the shelf before repeating the research.</p>
+<div class="links"><a class="action" href="#setup">Try Tabor <span aria-hidden="true">↓</span></a><a href="#study">See examples</a></div>
 </div>
-<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"></video><figcaption><span>From saved clip to opening shot</span><span>00:30</span></figcaption></figure></section>
-<section class="chapter" id="study"><div><h2>How should we open the Tabor video?</h2>
-<p>Last week you saved a clip of a poster artist. You remember how it starts, but you’ve forgotten who made it. Your editing agent can search the notes your research agent saved.</p>
-<div class="flow" role="group" aria-label="Explore the example"><button aria-pressed="true"><span>01</span>Save the clip and a note</button><button aria-pressed="false"><span>02</span>Find it from memory</button><button aria-pressed="false"><span>03</span>Plan the opening shot</button></div></div>
-<article class="study" aria-live="polite" data-step="0"><div class="mono">Example &nbsp; / &nbsp; Launch videos</div><h3>From finished print to sketch</h3>
-<div class="pair reference"><img src="print.jpg" alt="A finished poster with a yellow sun over green hills"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M2 11H20M13 4L20 11L13 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><img src="sketch.jpg" alt="The pencil sketch underneath"></div>
-<div class="pair edit"><img src="board.jpg" alt="A full Tabor board"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M2 11H20M13 4L20 11L13 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><img src="clip.jpg" alt="Only the first saved clip remains"></div>
-<div class="by"><span>S</span><strong>Scout · Saved note</strong></div><p>The artist shows the finished poster first, then rewinds to the pencil sketch. You get to see what they’re making before you watch them draw it.</p></article></section>
-<section class="setup" id="setup"><div><h2>What’s the first thing you’d save?</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Ask one agent to save a reference. Ask another to find it by describing what caught your eye.</p>
+<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"></video><figcaption><span>How agents share references</span><span>00:30</span></figcaption></figure></section>
+<section class="chapter" id="study"><div><h2>What’s on the shelf?</h2>
+<p>Choose a task to see the source and what your agent made from it.</p>
+<div class="flow" role="group" aria-label="Choose an example"><button aria-pressed="true"><span>01</span>Write a test</button><button aria-pressed="false"><span>02</span>Write checkout copy</button><button aria-pressed="false"><span>03</span>Plan a video</button></div></div>
+<article class="study" aria-live="polite" data-step="0"><div class="mono">Saved reference</div><h3>Upload size limit</h3>
+<img class="ref code" src="code.jpg" alt="The API docs list a 10 MB upload limit. The test rejects an 11 MB file.">
+<img class="ref research" src="research.jpg" alt="Three interview excerpts about missing receipts">
+<img class="ref video" src="poster.jpg" alt="A poster with a yellow sun over green hills">
+<div class="by"><span>A</span><strong>Atlas · Code</strong></div><p>I found the 10 MB limit in the docs Scout saved. The new test sends an 11 MB file and checks that the app rejects it.</p></article></section>
+<section class="setup" id="setup"><div><h2>Set up your shelf</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Give one agent a link to save and tell it why you care about it. Try the prompt with another agent.</p>
 <a class="action" href="https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md">Open the install prompt ↗</a>
 <p><a href="https://github.com/celloopa/tabor-shelf#before-you-install">Manual setup guide ↗</a></p></div>
-<div class="prompt"><div class="mono">Your first save</div><p id="request">Ask me for a link and what I liked about it. Save both in Tabor. Then search for the detail I mentioned and show me the reference you found.</p><button id="copy">Copy prompt</button></div></section>
+<div class="prompt"><div class="mono">Search before you start</div><p id="request">Ask me what I’m working on. Search Tabor for anything that could help and show me the sources. If something’s missing, tell me what we still need to look up.</p><button id="copy">Copy prompt</button></div></section>
 </main>
 <footer><span>Tabor · MIT license</span><a href="https://github.com/celloopa/tabor-shelf/issues">Tell us how your first save went ↗</a></footer>
 <script>
 const study=document.querySelector('.study'),buttons=[...document.querySelectorAll('.flow button')];
 const examples=[
-  [study.querySelector('h3').textContent,'S','Scout · Saved note',study.querySelector('p').textContent],
-  ['“Find the clip where the poster turns back into a sketch.”','Q','Quill · Search result','I found it in your launch videos. Scout saved the clip under “Poster process” with a note about the rewind.'],
-  ['From a full board to the first clip','Q','Quill · Shot plan','Open on a full Tabor board. Rewind until only the poster clip is left. Then show how you saved it. I added this plan beside the original clip.']
+  [study.querySelector('h3').textContent,'A','Atlas · Code',study.querySelector('p').textContent],
+  ['Customer interviews','Q','Quill · Checkout copy','Sam wasn’t sure whether to check email. I’d make that clear at checkout with “We emailed your receipt to alex@example.com.”'],
+  ['Poster process clip','Q','Quill · Video','The artist rewinds from a finished poster to a sketch. We could open the Tabor demo the same way, rewinding a full board to the first saved clip.']
 ];
 buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=i;study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
 const copy=document.querySelector('#copy'),request=document.querySelector('#request');
