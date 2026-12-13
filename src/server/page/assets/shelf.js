@@ -631,43 +631,58 @@
   }
   syncModal();
   if (wide.addEventListener) wide.addEventListener("change", syncModal);
+  // Keep the original sidebar (including Home's Lately) and title in this document.
+  // A deep link has no underlying sidebar to restore, so its close is a normal visit.
+  var panelBase = document.querySelector("aside.side.detail") ? null : {
+    url: new URL(location.href), title: document.title, side: document.querySelector("aside.side")
+  };
+  var panelRequest;
   function swapSide(url, push) {
-    var wasOpen = document.querySelector("aside.side.detail");
-    var closedId = wasOpen ? wasOpen.getAttribute("data-id") : null;
-    return fetch(url, { credentials: "same-origin" }).then(function (res) {
-      if (!res.ok || res.redirected) throw new Error("load");
-      return res.text();
-    }).then(function (text) {
-      var doc = new DOMParser().parseFromString(text, "text/html");
-      var fresh = doc.querySelector("aside.side");
-      var old = document.querySelector("aside.side");
-      var layout = document.querySelector(".layout");
+    if (panelRequest) panelRequest.abort();
+    var target = new URL(url, location.href);
+    if (!panelBase || !sameView(target, panelBase.url)) { location.href = url; return; }
+    var id = target.searchParams.get("item");
+    var layout = document.querySelector(".layout");
+    var old = layout.querySelector("aside.side");
+    function show(side) {
       if (old) old.remove();
-      if (fresh) layout.appendChild(document.adoptNode(fresh));
-      layout.className = doc.querySelector(".layout").className;
-      document.body.className = doc.body.className;
-      document.title = doc.title;
+      if (side) layout.appendChild(side);
+      layout.classList.toggle("has-panel", !!id);
+      layout.classList.toggle("has-lately", !id && !!side);
+      document.body.classList.toggle("item-open", !!id);
       if (push) history.pushState({ side: true }, "", url);
-      Array.prototype.slice.call(document.querySelectorAll(".card.sel")).forEach(function (c) { c.classList.remove("sel"); });
       syncModal();
-      var item = fresh && fresh.classList.contains("detail");
-      if (item) {
+    }
+    if (!id) {
+      var closedId = old && old.getAttribute("data-id");
+      show(panelBase.side);
+      document.title = panelBase.title;
+      var from = closedId && cardOf(closedId);
+      var link = from && from.querySelector("a.ct");
+      if (link) link.focus({ preventScroll: true }); else if (main) main.focus({ preventScroll: true });
+      return;
+    }
+    var request = panelRequest = new AbortController();
+    fetch(url, { credentials: "same-origin", headers: { "X-Shelf-Panel": "detail" }, signal: request.signal })
+      .then(function (res) {
+        if (!res.ok || res.redirected) throw new Error("load");
+        return res.text();
+      }).then(function (text) {
+        if (request.signal.aborted) return;
+        var doc = new DOMParser().parseFromString(text, "text/html");
+        var fresh = doc.querySelector("aside.side.detail");
+        var title = fresh && fresh.querySelector("#dt-title");
+        if (!title || fresh.getAttribute("data-id") !== id) throw new Error("missing detail");
+        show(document.adoptNode(fresh));
+        document.title = title.textContent + " · " + panelBase.title;
         watchMedia(fresh);
-        var id = fresh.getAttribute("data-id");
-        var c = id ? cardOf(id) : null;
-        if (c) setCur(c, true);
-        var title = fresh.querySelector("#dt-title");
-        if (title) { title.setAttribute("tabindex", "-1"); title.focus({ preventScroll: !wide.matches }); }
-        // Opened by a click: its video starts (the click lets it play with sound).
-        var v = push ? fresh.querySelector(".pic video") : null;
-        if (v) v.play().catch(function () {});
-      } else if (closedId) {
-        // Closed: focus goes back to the card it was opened from, or to the page.
-        var from = cardOf(closedId);
-        var link = from ? from.querySelector("a.ct") : null;
-        if (link) link.focus({ preventScroll: true }); else if (main) main.focus({ preventScroll: true });
-      }
-    }).catch(function () { location.href = url; });
+        var card = cardOf(id);
+        if (card) setCur(card, true);
+        title.setAttribute("tabindex", "-1");
+        title.focus({ preventScroll: !wide.matches });
+        var video = push && fresh.querySelector(".pic video");
+        if (video) video.play().catch(function () {});
+      }).catch(function () { if (!request.signal.aborted) location.href = url; });
   }
   document.addEventListener("click", function (ev) {
     if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;

@@ -270,6 +270,8 @@ main:focus { outline: none; }
 
 /* ---------------------------------------------------------------- cards and walls */
 .wall { columns: 4 var(--w-card); column-gap: var(--s-4); }
+/* Defer distant groups. Retain their measured height when scrolling back. */
+.wall + .wall { content-visibility: auto; contain-intrinsic-block-size: auto 1600px; overflow-clip-margin: 8px; }
 .wall.tight { columns: 5 calc(var(--w-card) - var(--s-6)); column-gap: var(--s-3); }
 .card { break-inside: avoid; display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-5); border-radius: var(--r-2); transition: opacity var(--dur) ease, transform var(--dur) ease; touch-action: pan-y; }
 .card[draggable="true"] { cursor: grab; }

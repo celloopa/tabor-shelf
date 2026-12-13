@@ -429,7 +429,18 @@ ${reviewActs(c, item)}
 }
 
 function wall(c: Ctx, items: ShelfItem[], lives: Map<string, ItemLife>, why?: (i: ShelfItem) => string | undefined, tight = false): string {
-  return `<div class="wall${tight ? " tight" : ""}">${items.map((i) => card(c, i, lives.get(i.id), { ...(why?.(i) ? { why: why(i)! } : {}) })).join("\n")}</div>`;
+  // Keep adjacent cards in reading order. Each group balances its columns independently,
+  // so reviewing one card cannot move a card from the bottom of a large board to the top.
+  const groups: string[] = [];
+  const size = items.length > 24 ? Math.ceil(items.length / Math.ceil(items.length / 16)) : items.length || 1;
+  for (let start = 0; start < items.length; start += size) {
+    const cards = items.slice(start, start + size).map((i) => {
+      const reason = why?.(i);
+      return card(c, i, lives.get(i.id), reason ? { why: reason } : {});
+    });
+    groups.push(`<div class="wall${tight ? " tight" : ""}">${cards.join("\n")}</div>`);
+  }
+  return groups.join("\n");
 }
 
 // ---------------------------------------------------------------- stacks
@@ -812,7 +823,7 @@ function lifeReason(c: Ctx, life: ItemLife): string {
   return life.works ? `From its uses: ${plural(life.works, "piece")} of work` : "No work has used it yet";
 }
 
-function detail(c: Ctx, d: ItemDetail, close: string): string {
+export function detail(c: Ctx, d: ItemDetail, close = link(c.base, c.q)): string {
   const item = d.item;
   const t = titleOf(item);
   const href = safeHref(item.url);

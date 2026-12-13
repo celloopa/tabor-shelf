@@ -36,7 +36,7 @@ import { safeHref } from "./html.ts";
 import { typedPage, frameDocument, FRAME_CSP, pagePreviews } from "./typed.ts";
 import { reportPage, signinPage } from "./render.ts";
 import { Library, type AllState, type Show, type TrailOnly, type View } from "./library.ts";
-import { libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
+import { detail, libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
 import { AgentsReader } from "./agents.ts";
 import type { MentionQueue } from "../../tools/index.ts";
 import { itemUses, migrateCitations, setItemLife } from "../citations.ts";
@@ -491,6 +491,25 @@ export function createPage(deps: PageDeps): Page {
         ticketHref: (t) => ticketHref(deps.ticketUrl, t),
         agents: agents.handles().map((a) => ({ ...a, waiting: waiting.get(a.handle) ?? 0 })),
       };
+      const readDetail = () => {
+        const open = openId ? lib.detail(openId) : null;
+        if (open) open.handoffs = agents.handoffsForItem(open.item.id);
+        return open;
+      };
+      const loadNotes = (id: string) => {
+        if (ctx.articles?.has(id)) return;
+        ctx.notes = workNotes(shelf, s.actor, id);
+        ctx.staleArticle = staleArticles(shelf, s.actor, [id]).has(id);
+      };
+      if (openId && c.req.header("X-Shelf-Panel") === "detail") {
+        const open = readDetail();
+        if (!open) return html(c, "", 404);
+        const { id, kind } = open.item;
+        ctx.articles = kind === "link" ? new Map() : articleViews(shelf, s.actor, [id]);
+        loadNotes(id);
+        ctx.pages = pagePreviews(shelf, kind === "page" ? [id] : [], ctx.mediaBases);
+        return html(c, detail(ctx, open));
+      }
       const handForm = (to?: string) => ({ to, items: agents.handable(), targets: agents.handTargets() });
       let shown: View = view;
       let main: Main;
@@ -554,8 +573,8 @@ export function createPage(deps: PageDeps): Page {
         if (view.kind === "all") main = { kind: "all", view, data: { items: [], total: 0, lives: new Map(), counts: { all: 0, new: 0, again: 0, unused: 0, done: 0 }, topics: [], projects: [] }, extras: { savers: [], types: [], sources: [] } };
         else { shown = { kind: "home" }; ctx.q = {}; main = homeMain(); }
       }
-      const open = openId ? lib.detail(openId) : null;
-      if (open) open.handoffs = agents.handoffsForItem(open.item.id);
+      // Full navigations reuse item data fetched while building the wall.
+      const open = readDetail();
       if (openId && !open) notice ??= "That item isn't on the shelf, or isn't one you can open.";
       const cards = main.kind === "all" || main.kind === "board" ? main.data.items
         : main.kind === "agent" ? main.data.found
@@ -579,10 +598,7 @@ export function createPage(deps: PageDeps): Page {
       ];
       const pageIds = [...new Set([...cards, ...(open ? [open.item] : []), ...extraItems].filter((i) => i.kind === "page").map((i) => i.id))];
       ctx.pages = pagePreviews(shelf, pageIds, ctx.mediaBases);
-      if (open && !articles.has(open.item.id)) {
-        ctx.notes = workNotes(shelf, s.actor, open.item.id);
-        ctx.staleArticle = staleArticles(shelf, s.actor, [open.item.id]).has(open.item.id);
-      }
+      if (open) loadNotes(open.item.id);
       ctx.notice = notice;
       return html(c, libraryPage(ctx, shown, main, open));
     } catch (err) {
