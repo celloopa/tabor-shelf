@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_app_revoke.result.schema.json",
+  "title": "ShelfAppRevokeResult",
+  "description": "The app's key name, and whether this call revoked it (false when it was already revoked). The shelf's own words only.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "revoked"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$"
+    },
+    "revoked": {
+      "type": "boolean"
+    }
+  }
+}

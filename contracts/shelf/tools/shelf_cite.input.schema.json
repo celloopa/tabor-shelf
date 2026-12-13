@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_cite.input.schema.json",
   "title": "ShelfCiteInput",
-  "description": "Record that a piece of work (a ticket, or a page by its URL) drew on shelf items, so the owner can see what the owner's shelf fed. Give work.ticket, work.url or both. Items your key can't see are skipped as not-found; citing the same item for the same work again is skipped as already-cited.",
+  "description": "Record that a piece of work (a ticket, or a page by its URL) drew on shelf items, so the owner can see what the owner's shelf fed. Give work.ticket, work.url or both. Set again when an item is worth coming back to. Items your key can't see are skipped as not-found; citing the same item for the same work again is skipped as already-cited. To cite a research page exactly, add pages: its id (also in itemIds), the version shelf_get answered and the finding indices you used. A version that is no longer current, a finding past the last, or an id that is not a research page you can read refuses the whole call and records nothing. A citation records a use only: its note is kept once per item and work, and a different note later is not recorded. To add what your work learned to the item itself, use shelf_contribute.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:write",
   "type": "object",
@@ -41,6 +41,47 @@
     "note": {
       "$ref": "../common.schema.json#/$defs/note",
       "description": "Your own note on how they were used."
+    },
+    "again": {
+      "type": "boolean",
+      "description": "True when the items are worth using again: it marks each one a resource rather than a one-off."
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "description": "Exact coordinates for research pages among itemIds: one entry per page.",
+      "items": {
+        "title": "ShelfCitePage",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "../common.schema.json#/$defs/ulid",
+            "description": "A research page's id, also listed in itemIds."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page's current version, as shelf_get answered it."
+          },
+          "findings": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Zero-based indices of the findings the work used."
+          }
+        }
+      }
     }
   }
 }

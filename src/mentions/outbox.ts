@@ -88,8 +88,9 @@ interface EnqueueResult {
   created: boolean;
 }
 
-/** Queues the comments for one tag call: one row per HANDLES_PER_COMMENT handles, deduped on idemKey. */
-export function enqueue(db: DatabaseSync, input: EnqueueInput, now: number = Date.now()): EnqueueResult {
+/** Queues the comments for one tag call: one row per HANDLES_PER_COMMENT handles, deduped on idemKey. nextAt (epoch ms)
+ *  holds the first send until then; the row's id and created_at are still now. */
+export function enqueue(db: DatabaseSync, input: EnqueueInput, now: number = Date.now(), nextAt: number = now): EnqueueResult {
   if (!ULID.test(input.itemId)) throw new Error("itemId is not a ULID");
   if (!HANDLE.test(input.taggedBy)) throw new Error("taggedBy is not a handle");
   if (!IDEM.test(input.idemKey)) throw new Error("idemKey must be 1 to 120 letters, digits or . _ : -");
@@ -117,7 +118,7 @@ export function enqueue(db: DatabaseSync, input: EnqueueInput, now: number = Dat
   try {
     for (const { part, key } of keys) {
       const id = ulid(now);
-      insert.run(id, input.itemId, title, JSON.stringify(part), input.taggedBy, note, key, now, at);
+      insert.run(id, input.itemId, title, JSON.stringify(part), input.taggedBy, note, key, nextAt, at);
       ids.push(id);
     }
     db.exec("COMMIT");
@@ -185,6 +186,23 @@ export function markWait(db: DatabaseSync, id: string, nextAt: number, errorCode
 
 export function markFailed(db: DatabaseSync, id: string, attempts: number, errorCode: string): void {
   db.prepare("UPDATE mention_outbox SET state = 'failed', attempts = ?, last_error_code = ? WHERE id = ?").run(attempts, errorCode, id);
+}
+
+/** Drops the rows still waiting whose idempotency key starts with the prefix (a handoff the owner took back before its
+ *  mention went out): queued, never tried, and not yet due. A row already sent or failed stays; one a drain is sending
+ *  at that moment may still go out. */
+export function cancelQueued(db: DatabaseSync, idemPrefix: string, now: number = Date.now()): number {
+  if (!IDEM.test(`${idemPrefix}:`)) throw new Error("idemPrefix must be letters, digits or . _ : -");
+  const r = db.prepare("DELETE FROM mention_outbox WHERE state = 'queued' AND attempts = 0 AND next_at > ? AND substr(idem_key, 1, ?) = ?").run(now, idemPrefix.length + 1, `${idemPrefix}:`);
+  return Number(r.changes);
+}
+
+/** How many rows under the idempotency key's prefix are left after a cancel: sent, failed, tried, or already due, so
+ *  the handle was told (or is being told) and taking the handoff back can't unsend it. */
+export function leftQueued(db: DatabaseSync, idemPrefix: string): number {
+  if (!IDEM.test(`${idemPrefix}:`)) throw new Error("idemPrefix must be letters, digits or . _ : -");
+  const r = db.prepare("SELECT count(*) AS n FROM mention_outbox WHERE substr(idem_key, 1, ?) = ?").get(idemPrefix.length + 1, `${idemPrefix}:`) as { n: number };
+  return Number(r.n);
 }
 
 function chunk<T>(list: readonly T[], size: number): T[][] {

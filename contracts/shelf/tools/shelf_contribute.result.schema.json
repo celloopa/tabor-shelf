@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_contribute.result.schema.json",
+  "title": "ShelfContributeResult",
+  "description": "The addition's id, and whether this call added it (false for a retry of the same words). Ids and flags only, so there is no thirdParty block.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "changed"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid" },
+    "changed": { "type": "boolean" }
+  }
+}

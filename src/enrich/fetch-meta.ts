@@ -4,9 +4,13 @@
 //
 // Safety: an honest non-browser User-Agent (Instagram and Threads answer it with real og tags), no cookies or
 // credentials, 8 s per request chain, a 1 MB cap (HTML stops at </head>), at most 3 redirects, only http(s) on ports
-// 80/443, and no private, loopback, link-local or otherwise internal address, checked on every hop after DNS.
+// 80/443, and no private, loopback, link-local or otherwise internal address, checked on every hop after DNS. The
+// connection then goes to the very addresses checked (pinnedFetch), so a second DNS answer can't rebind it.
 import { lookup as dnsLookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { EnrichError } from "./errors.ts";
 
 export const USER_AGENT = "TaborShelf/0.1 (+https://example.com)";
@@ -36,7 +40,8 @@ export interface FetchedMeta {
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type Lookup = (host: string) => Promise<string[]>;
-export interface FetchDeps { fetch?: FetchLike; lookup?: Lookup; timeoutMs?: number; cap?: number }
+/** maxRedirects: 3 by default; 0 refuses any redirect (an OAuth client's metadata document, APP-109). */
+export interface FetchDeps { fetch?: FetchLike; lookup?: Lookup; timeoutMs?: number; cap?: number; maxRedirects?: number }
 
 // ---------------------------------------------------------------- cleaning
 
@@ -63,23 +68,25 @@ export function clean(raw: unknown, max: number, { stripTags = true } = {}): str
   return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
 }
 
-const cleanUrl = (raw: unknown): string | undefined => {
+const cleanUrl = (raw: unknown, base: string): string | undefined => {
   const s = clean(raw, CAPS.image + 1, { stripTags: false });
   if (!s || s.length > CAPS.image) return undefined;
   try {
-    const u = new URL(s);
+    const u = new URL(s, base);
+    // Percent-encoding can lengthen it, and a picture URL never carries a login: the store takes neither.
+    if (u.username || u.password || u.href.length > CAPS.image) return undefined;
     return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
   } catch { return undefined; }
 };
 
-function tidy(m: Meta): Meta {
+function tidy(m: Meta, page: string): Meta {
   const out: Meta = {};
   const set = (k: MetaField, v: string | undefined) => { if (v) out[k] = v; };
   set("title", clean(m.title, CAPS.title));
   set("author", clean(m.author, CAPS.author));
   set("text", clean(m.text, CAPS.text));
   set("siteName", clean(m.siteName, CAPS.siteName));
-  set("image", cleanUrl(m.image));
+  set("image", cleanUrl(m.image, page));
   return out;
 }
 
@@ -116,6 +123,11 @@ const defaultLookup: Lookup = async (host) => (await dnsLookup(host, { all: true
 
 /** Throws fetch-blocked unless the URL is http(s) on a default port, with no login, to a public address. */
 export async function guardUrl(raw: string, lookup: Lookup = defaultLookup): Promise<URL> {
+  return (await guardHop(raw, lookup)).u;
+}
+
+/** guardUrl, with the addresses it checked. */
+async function guardHop(raw: string, lookup: Lookup = defaultLookup): Promise<{ u: URL; addrs: string[] }> {
   let u: URL;
   try { u = new URL(raw); } catch { throw new EnrichError("fetch-blocked", "not a URL"); }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new EnrichError("fetch-blocked", "scheme");
@@ -124,14 +136,41 @@ export async function guardUrl(raw: string, lookup: Lookup = defaultLookup): Pro
   const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (isIP(host)) {
     if (isBlockedIp(host)) throw new EnrichError("fetch-blocked", "address");
-    return u;
+    return { u, addrs: [host] };
   }
   if (!host.includes(".") || INTERNAL_NAMES.test(host)) throw new EnrichError("fetch-blocked", "internal name");
   let addrs: string[];
   try { addrs = await lookup(host); } catch { throw new Unreachable(); }
   if (addrs.length === 0) throw new Unreachable();
   if (addrs.some(isBlockedIp)) throw new EnrichError("fetch-blocked", "address");
-  return u;
+  return { u, addrs };
+}
+
+/** A request whose connection goes only to `addresses`, the ones the guard just checked: no second DNS lookup, so a name
+ *  that answers a public address to the guard and a private one to the connection (DNS rebinding) can't reach inside.
+ *  The URL keeps the name, so Host and TLS (SNI and the certificate check) are the name's. A fresh connection each time
+ *  (no pooled socket from another answer), no redirect followed, and no compression asked for. */
+export function pinnedFetch(addresses: readonly string[]): FetchLike {
+  const lookup = ((_host: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) => {
+    const all = addresses.map((address) => ({ address, family: isIP(address) }));
+    if (opts.all) cb(null, all);
+    else cb(null, all[0]!.address, all[0]!.family);
+  }) as unknown as LookupFunction;
+  return (url, init) => new Promise<Response>((resolve, reject) => {
+    const u = new URL(url);
+    const req = (u.protocol === "https:" ? httpsRequest : httpRequest)(u, {
+      method: init.method ?? "GET", headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal ?? undefined, lookup, agent: false,
+    }, (res) => {
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) for (const one of Array.isArray(v) ? v : v === undefined ? [] : [v]) headers.append(k, one);
+      const status = res.statusCode ?? 502;
+      const empty = status === 204 || status === 304 || init.method === "HEAD";
+      if (empty) res.resume();
+      resolve(new Response(empty ? null : (Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>), { status: Math.min(Math.max(status, 200), 599), headers }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 /** DNS failure, a refused connection, a non-2xx answer or an unparseable body: the route gave nothing, try the next. */
@@ -141,14 +180,14 @@ class Unreachable extends Error { constructor() { super("unreachable"); this.nam
 async function guardedGet(url: string, deps: FetchDeps, headers: Record<string, string>, signal: AbortSignal): Promise<{ r: Response; url: string }> {
   let current = url;
   for (let hop = 0; ; hop++) {
-    const u = await guardUrl(current, deps.lookup);
-    const r = await (deps.fetch ?? fetch)(u.href, {
+    const { u, addrs } = await guardHop(current, deps.lookup);
+    const r = await (deps.fetch ?? pinnedFetch(addrs))(u.href, {
       method: "GET", headers: { "user-agent": USER_AGENT, ...headers },
       redirect: "manual", credentials: "omit", signal,
     });
     if (r.status >= 300 && r.status < 400 && r.headers.get("location")) {
       void r.body?.cancel().catch(() => {}); // not awaited: a tee'd body never settles
-      if (hop >= MAX_REDIRECTS) throw new EnrichError("fetch-blocked", "too many redirects");
+      if (hop >= (deps.maxRedirects ?? MAX_REDIRECTS)) throw new EnrichError("fetch-blocked", "too many redirects");
       current = new URL(r.headers.get("location")!, u).href;
       continue;
     }
@@ -332,7 +371,7 @@ export async function fetchMeta(url: string, deps: FetchDeps = {}): Promise<Fetc
     tried.push(r.name);
     try {
       const got = await boundedGet(r.url, { ...deps, accept: r.accept, stopAtHead: r.stopAtHead });
-      const m = tidy(r.parse(got.body));
+      const m = tidy(r.parse(got.body), got.url);
       for (const k of Object.keys(m) as MetaField[]) if (m[k] && (!merged[k] || (k === "text" && thinXText(merged.text)))) merged[k] = m[k];
     } catch (e) {
       if (e instanceof EnrichError && e.code === "fetch-blocked") throw e;

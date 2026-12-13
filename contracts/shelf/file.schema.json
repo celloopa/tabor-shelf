@@ -41,6 +41,30 @@
     },
     "added_at": {
       "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "pending",
+            "ready",
+            "failed"
+          ]
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "poster": {
+          "type": "string",
+          "pattern": "^/f/[0-7][0-9A-HJKMNP-TV-Z]{25}/poster$"
+        }
+      }
     }
   },
   "x-schemaVersion": 1

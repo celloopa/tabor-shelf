@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_article_save.input.schema.json",
+  "title": "ShelfArticleSaveInput",
+  "description": "Save a readable article over an original from shelf_article_queue, at the revision it answered. Search the shelf (shelf_search) before you save, and draw only on what you read. Keep every finding's evidence and source, credit the additions, and include the original's relevant figures as Markdown images, each with its caption. A revision that is no longer current is a conflict: read the queue again. The same article at the same revision changes nothing; earlier editions are kept.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:curate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "revision", "title", "summary", "markdown", "changes"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The original's id." },
+    "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The revision shelf_article_queue answered for it." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[^\\u0000-\\u001f\\u007f]+$", "description": "The article's title, one line (up to 160 characters)." },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 400, "description": "A short summary (up to 400 characters)." },
+    "markdown": { "type": "string", "minLength": 1, "maxLength": 30000, "description": "The article in Markdown (up to 30,000 characters), with relevant figures as captioned images." },
+    "changes": { "type": "string", "maxLength": 600, "description": "What changed since the last edition, in your own words (up to 600 characters; may be empty)." }
+  }
+}

@@ -34,6 +34,10 @@ const NEVER_TOOLS = [
   "shelf_keys",
   "shelf_cite",
   "shelf_context",
+  "shelf_page_reference",
+  "shelf_contribute",
+  "shelf_article_queue",
+  "shelf_article_save",
 ] as const;
 
 export function allowedTools(mode: Mode, dryRun: boolean): string[] {

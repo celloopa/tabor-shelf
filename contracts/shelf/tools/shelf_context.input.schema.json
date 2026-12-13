@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_context.input.schema.json",
   "title": "ShelfContextInput",
-  "description": "A compact taste pack to load before you start work: the owner's kept items only (never suggestions), each with its title, link, description, why it was saved, topics, who saved it and the owner's own notes. Narrow it by topic or words; for puts items meant for or tagged to that handle first.",
+  "description": "Load kept items and the owner's notes before starting work. Selected studies include a short answer. Search by words with q to match evidence, then use shelf_get to read the findings. Topic filters require a classified item. Pass for to put items meant for that handle first.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",

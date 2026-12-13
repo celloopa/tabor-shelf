@@ -1,7 +1,7 @@
 // Days are America/Los_Angeles days (APP-20 decision b): a bare YYYY-MM-DD in since or until names a Pacific day, as
 // on owner-services' read path. The store takes a bare date as a UTC day, so the server turns a bare date into the
 // exact instants that bound the Pacific day before it reaches the store; a full RFC 3339 time passes through as it is.
-const HOME_TZ = "America/Los_Angeles";
+export const HOME_TZ = "America/Los_Angeles";
 const BARE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const fmt = new Intl.DateTimeFormat("en-US", {
@@ -41,4 +41,22 @@ export function pacificFilters<T extends { since?: unknown; until?: unknown }>(f
   if (out.since !== undefined) out.since = pacificBound(out.since, false) as T["since"];
   if (out.until !== undefined) out.until = pacificBound(out.until, true) as T["until"];
   return out;
+}
+
+/** The instant this Pacific week started: Monday's first instant, for the Agents view's "this week" (spec part 17). */
+export function pacificWeekStart(now: number): number {
+  const p = Object.fromEntries(fmt.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  const [y, m, d] = [Number(p.year), Number(p.month), Number(p.day)];
+  const back = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; // days since Monday
+  return pacificMidnight(y, m, d - back);
+}
+
+const DAY_TIME = new Intl.DateTimeFormat("en-US", { timeZone: HOME_TZ, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const DATE_ONLY = new Intl.DateTimeFormat("en-US", { timeZone: HOME_TZ, month: "short", day: "numeric" });
+
+/** A step's time on a handoff, in Pacific time: "Thu 10:45" within the last six days, else "Dec 2". */
+export function stepTime(iso: string, now: number): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  return now - t < 6 * 86_400_000 ? DAY_TIME.format(new Date(t)).replace(",", "") : DATE_ONLY.format(new Date(t));
 }

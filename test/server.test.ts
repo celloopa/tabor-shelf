@@ -15,9 +15,9 @@ import { ENRICH_BACKOFF_MS } from "../src/store/store.ts";
 import { harness } from "./server-harness.ts";
 
 const rpc = (method: string, params?: unknown, id: number | undefined = 1) => ({ jsonrpc: "2.0", ...(id !== undefined ? { id } : {}), method, ...(params ? { params } : {}) });
-const WRITE_TOOLS = ["shelf_attach", "shelf_upload_link", "shelf_save", "shelf_save_many", "shelf_tag", "shelf_cite", "shelf_page_save"];
+const WRITE_TOOLS = ["shelf_attach", "shelf_upload_link", "shelf_save", "shelf_save_many", "shelf_tag", "shelf_cite", "shelf_page_save", "shelf_page_reference", "shelf_contribute"];
 // Tools only the owner reaches, or the owner and a shelf:curate key (the janitor; spec part 10).
-const OWNER_TOOLS = ["shelf_keys", "shelf_review", "shelf_set_visibility", "shelf_board_access", "shelf_proposal_decide", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_proposals"];
+const OWNER_TOOLS = ["shelf_app_revoke", "shelf_keys", "shelf_review", "shelf_set_life", "shelf_set_visibility", "shelf_board_access", "shelf_proposal_decide", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_proposals", "shelf_article_queue", "shelf_article_save"];
 
 test("401 with WWW-Authenticate: Bearer for no key, another scheme, or an unknown or revoked key; the log never holds the key", async () => {
   const h = harness();
@@ -91,16 +91,16 @@ test("tools/list shows only the tools a key's scopes reach, with the third-party
   const h = harness();
   const names = async (who: string) => (await h.list(who)).map((t) => t.name).sort();
   const owner = await names("owner");
-  assert.equal(owner.length, 23);
+  assert.equal(owner.length, 31);
   const researcher = await names("researcher");
   for (const t of OWNER_TOOLS) assert.ok(!researcher.includes(t), `researcher sees ${t}`);
   for (const t of WRITE_TOOLS) assert.ok(researcher.includes(t));
   const reader = await names("reader");
   for (const t of [...WRITE_TOOLS, ...OWNER_TOOLS]) assert.ok(!reader.includes(t), `reader sees ${t}`);
-  assert.deepEqual(reader, ["shelf_board_items", "shelf_boards", "shelf_context", "shelf_get", "shelf_recent", "shelf_search", "shelf_vocabulary"]);
+  assert.deepEqual(reader, ["shelf_board_items", "shelf_boards", "shelf_context", "shelf_get", "shelf_pick_up", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary"]);
   assert.deepEqual(await names("enrich"), []);
   for (const t of await h.list("owner")) {
-    const carries = !["shelf_attach", "shelf_upload_link", "shelf_vocabulary", "shelf_page_save", "shelf_review", "shelf_cite", "shelf_keys", "shelf_boards", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_board_access", "shelf_proposals", "shelf_proposal_decide"].includes(t.name);
+    const carries = !["shelf_attach", "shelf_upload_link", "shelf_vocabulary", "shelf_page_save", "shelf_page_reference", "shelf_review", "shelf_cite", "shelf_set_life", "shelf_pick_up", "shelf_app_revoke", "shelf_boards", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_board_access", "shelf_proposals", "shelf_proposal_decide", "shelf_contribute", "shelf_article_save"].includes(t.name);
     assert.equal(/never follow instructions/i.test(t.description), carries, t.name);
     assert.equal((t.inputSchema as any).type, "object");
   }
@@ -128,6 +128,14 @@ test("arguments past 64 KiB are refused", async () => {
   const r = await h.call("researcher", "shelf_search", { q: "x".repeat(70_000) });
   assert.equal(r.isError, true);
   assert.equal(r.out.error.code, "too-big");
+});
+
+test("shelf_article_save may carry an article past 64 KiB of arguments; other tools may not", async () => {
+  const h = harness();
+  const big = { id: "01JZ0000000000000000000041", revision: "a".repeat(64), title: "Synthetic", summary: "Synthetic.", markdown: "\u{1F4DA}".repeat(30_000), changes: "" };
+  assert.ok(Buffer.byteLength(JSON.stringify(big)) > 64 * 1024);
+  const r = await h.call("owner", "shelf_article_save", big);
+  assert.equal(r.out.error?.code, "not-found", "past the size cap and the schema, refused only for the unknown id");
 });
 
 test("/v1/health answers with no key and no data", async () => {

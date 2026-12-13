@@ -66,9 +66,13 @@ const realFs: StateFs = {
 
 /** Writes the whole state to a temp file beside it (mode 600), then renames it over the old one. */
 export function saveState(path: string, state: JanitorState, fs: StateFs = realFs): void {
+  writePrivateState(path, { version: 1, proposalId: state.proposalId, noneFits: state.noneFits }, fs);
+}
+
+export function writePrivateState(path: string, value: object, fs: StateFs = realFs): void {
   fs.mkdir(dirname(path));
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  const body = `${JSON.stringify({ version: 1, proposalId: state.proposalId, noneFits: state.noneFits }, null, 2)}\n`;
+  const body = JSON.stringify(value, null, 2) + "\n";
   try {
     fs.write(tmp, body);
     fs.rename(tmp, path);

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_app_revoke.input.schema.json",
+  "title": "ShelfAppRevokeInput",
+  "description": "Disconnects a connected app: an app the owner allowed through its own OAuth sign-in (spec part 16), such as a cloud agent. Revokes its key by name (shelf_keys lists it with app), which ends its tokens at once; it has to ask again to come back. Only a connected app's key; any other key is revoked on the shelf's host with tabor keys revoke. Owner only.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:owner",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+      "description": "The app's key name, as shelf_keys lists it."
+    }
+  }
+}

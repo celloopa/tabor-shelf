@@ -191,3 +191,26 @@ test("cleaning: tags, entities, control and bidi characters go, whitespace colla
   const og = parseOpenGraph(`<meta property="og:image" content="javascript:alert(1)"><title>T</title>`);
   assert.equal(og.title, "T");
 });
+
+test("DNS rebinding: the default fetch connects only to the address the guard checked, never to a second DNS answer", async () => {
+  const { createServer } = await import("node:http");
+  const { pinnedFetch } = await import("../src/enrich/fetch-meta.ts");
+  const seen: Array<{ host: string | undefined; path: string | undefined }> = [];
+  const server = createServer((req, res) => {
+    seen.push({ host: req.headers.host, path: req.url });
+    res.writeHead(200, { "content-type": "application/json", "x-test": "1" });
+    res.end('{"ok":true}');
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  try {
+    // A name that resolves nowhere: the connection goes to the pinned address only, with the name kept as Host.
+    const r = await pinnedFetch(["127.0.0.1"])(`http://rebind.invalid:${port}/doc.json`, { method: "GET", headers: { accept: "application/json" }, redirect: "manual" });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("x-test"), "1");
+    assert.deepEqual(await r.json(), { ok: true });
+    assert.deepEqual(seen, [{ host: `rebind.invalid:${port}`, path: "/doc.json" }]);
+  } finally {
+    server.close();
+  }
+});

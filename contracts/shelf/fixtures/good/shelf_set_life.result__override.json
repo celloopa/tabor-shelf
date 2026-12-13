@@ -1,0 +1,4 @@
+{
+  "id": "01JZ0000000000000000000001",
+  "life": { "state": "resource", "derived": "one-off", "works": 1, "again": false, "override": { "state": "resource", "by": "owner", "at": "2026-12-03T12:00:00Z" } }
+}

@@ -3,9 +3,9 @@
 // and his page. All data is synthetic (example.com URLs, made-up titles and handles).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPage, COOKIE } from "../src/server/page/index.ts";
+import { createPage } from "../src/server/page/index.ts";
 import { ShelfError, type Actor } from "../src/store/index.ts";
-import { fakeEmbedder, makeShelf, assertContractItem } from "./helpers.ts";
+import { fakeEmbedder, makeShelf, assertContractItem, pageClient } from "./helpers.ts";
 import { assertResult, harness } from "./server-harness.ts";
 
 function withJanitor<T extends ReturnType<typeof makeShelf>>(fx: T) {
@@ -285,7 +285,7 @@ test("tools: the janitor's key lists read and curate tools only; the whole flow 
   const h = harness();
   h.keys.janitor = h.shelf.mintKey({ name: "janitor", handle: "janitor", scopes: ["shelf:read", "shelf:curate"] });
   const names = (await h.list("janitor")).map((t) => t.name).sort();
-  assert.deepEqual(names, ["shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_context", "shelf_get", "shelf_proposals", "shelf_recent", "shelf_search", "shelf_vocabulary"]);
+  assert.deepEqual(names, ["shelf_article_queue", "shelf_article_save", "shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_context", "shelf_get", "shelf_pick_up", "shelf_proposals", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary"]);
   const a = (await h.call("researcher", "shelf_save", { url: "https://example.com/motion/a" })).out.item.id;
   const b = (await h.call("owner", "shelf_save", { url: "https://example.com/motion/b" })).out.item.id;
 
@@ -347,24 +347,7 @@ function pageSetup() {
   const fx = withJanitor(makeShelf({ embedder: fakeEmbedder() }));
   const lines: Array<Record<string, unknown>> = [];
   const app = createPage({ shelf: fx.shelf, now: () => Date.parse("2026-11-30T12:00:00Z"), timers: false, log: (l) => lines.push(l) });
-  const origin = "http://localhost";
-  const req = (path: string, init: RequestInit & { cookie?: string } = {}) => {
-    const headers = new Headers(init.headers);
-    if (init.cookie) headers.set("cookie", init.cookie);
-    return app.request(`${origin}${path}`, { ...init, headers });
-  };
-  const session = async () => {
-    const g = await req("/signin");
-    const pre = /name="pre" value="([^"]+)"/.exec(await g.text())![1]!;
-    const preCookie = g.headers.getSetCookie().find((c) => c.startsWith("tabor_pre="))!.split(";")[0]!;
-    const res = await req("/signin", { method: "POST", cookie: preCookie, headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: new URLSearchParams({ pre, key: fx.keys.owner! }).toString() });
-    const cookie = res.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE}=`))!.split(";")[0]!;
-    const page = await (await req("/", { cookie })).text();
-    return { cookie, csrf: /<meta name="csrf" content="([^"]+)"/.exec(page)![1]! };
-  };
-  const form = (s: { cookie: string }, path: string, fields: Record<string, string>, headers: Record<string, string> = { origin }) =>
-    req(path, { method: "POST", cookie: s.cookie, headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(fields).toString() });
-  return { ...fx, app, req, session, form, lines, origin };
+  return { ...fx, app, ...pageClient(app, fx.keys.owner!), lines };
 }
 
 test("page: a pending set shows as one card with names, intentions, counts and 3 escaped example titles; approve by form with CSRF", async () => {
@@ -376,21 +359,28 @@ test("page: a pending set shows as one card with names, intentions, counts and 3
     { name: "Empty", intention: "Nothing yet.", itemIds: [] },
   ], note: "Proposed from 5 kept items." }).proposal;
   const s = await h.session();
-  const html = await (await h.req("/", { cookie: s.cookie })).text();
+  // Home carries a banner to the janitor's view; the set itself is read there.
+  const home = await (await h.req("/", { cookie: s.cookie })).text();
+  assert.match(home, /<a class="janitor" href="\/\?view=janitor">/);
+  // No boards yet: the banner says it's a first set, with no version number.
+  assert.match(home, /A first set of 2 boards/);
+  assert.doesNotMatch(home, /set v\d/);
+  const html = await (await h.req("/?view=janitor", { cookie: s.cookie })).text();
   assert.match(html, /class="proposal"/);
-  assert.match(html, /2 boards for the shelf, 5 items filed/);
+  assert.match(html, /A first set of 2 boards/);
+  assert.match(html, /The set: 2 boards, 5 items/);
   assert.match(html, /Motion &lt;b&gt;refs&lt;\/b&gt;/);
   assert.match(html, /Curves &amp; timing\./);
   assert.match(html, /5 items/);
   assert.ok(!html.includes("<script>alert"), "a hostile title is escaped");
   assert.match(html, /&lt;script&gt;alert/);
-  const examples = /<ul class="pb-ex">(.*?)<\/ul>/s.exec(html)![1]!;
+  const examples = /<ul class="pb-ex" title="[^"]*">(.*?)<\/ul>/s.exec(html)![1]!;
   assert.equal((examples.match(/<li>/g) ?? []).length, 3);
   assert.match(html, /Approve set/);
   assert.match(html, /Reject/);
-  assert.match(html, /proposed by <span class="who">janitor<\/span>/);
-  // The card shows on every tab.
-  for (const tab of ["shelf", "tossed", "boards"]) assert.match(await (await h.req(`/?tab=${tab}`, { cookie: s.cookie })).text(), /class="proposal"/, tab);
+  assert.match(html, /<p class="sub">From janitor, just now<\/p>/);
+  // Every view's rail links to it while it waits.
+  for (const path of ["/?tab=shelf", "/?tab=tossed", "/?view=trail"]) assert.match(await (await h.req(path, { cookie: s.cookie })).text(), /href="\/\?view=janitor"/, path);
 
   // No CSRF token, or another origin: refused, and nothing changes.
   assert.equal((await h.form(s, "/proposal", { id: p.id, decision: "approve" })).status, 403);
@@ -403,14 +393,16 @@ test("page: a pending set shows as one card with names, intentions, counts and 3
   assert.equal(ok.headers.get("location"), "/?tab=boards");
   assert.equal(h.shelf.getProposal({ actor: h.owner, id: p.id })!.state, "approved");
   const boards = await (await h.req("/?tab=boards", { cookie: s.cookie })).text();
-  assert.doesNotMatch(boards, /class="proposal"/);
-  assert.match(boards, /Boards <span class="n" data-count="boards">2<\/span>/);
-  assert.match(boards, /Motion &lt;b&gt;refs&lt;\/b&gt;<\/a><\/h3><span class="n">5 items/);
-  // Rows carry their board chips, and the board filter narrows the shelf.
-  const board = h.shelf.listBoards({ actor: h.owner })[0]!;
-  const shelfTab = await (await h.req(`/?tab=shelf&board=${board.id}`, { cookie: s.cookie })).text();
-  assert.match(shelfTab, /class="chip bchip"/);
-  assert.equal((shelfTab.match(/class="row"/g) ?? []).length, 5);
+  assert.doesNotMatch(boards, /class="(proposal|janitor)"/);
+  const board = h.shelf.listBoards({ actor: h.owner }).find((b) => b.itemCount === 5)!;
+  // Home's stacks: one per board, the name escaped, its count beside it.
+  assert.equal((boards.match(/<a class="stack" href="\/\?board=/g) ?? []).length, 2);
+  assert.match(boards, /<span class="h">Motion &lt;b&gt;refs&lt;\/b&gt;<\/span><span class="num">5<\/span>/);
+  // A board opens into its wall; an item's panel carries its board chips.
+  const wall = await (await h.req(`/?board=${board.id}`, { cookie: s.cookie })).text();
+  assert.equal((wall.match(/<article class="card"/g) ?? []).length, 5);
+  const item = await (await h.req(`/?board=${board.id}&item=${ids[0]}`, { cookie: s.cookie })).text();
+  assert.match(item, new RegExp(`<div class="chips-row" data-boards><a class="chip" href="/\\?board=${board.id}">Motion &lt;b&gt;refs&lt;/b&gt;</a>`));
   assert.ok(h.lines.some((l) => l.op === "proposal-approve" && l.ok === true));
   assert.ok(!JSON.stringify(h.lines).includes("Motion"), "the log never holds saved or proposed words");
 });
@@ -427,7 +419,8 @@ test("page: a stale card (superseded before his tap) decides nothing and shows t
   assert.equal(h.shelf.listBoards({ actor: h.owner }).length, 0);
   const page = await (await h.req("/?proposal=stale", { cookie: s.cookie })).text();
   assert.match(page, /changed before your answer reached the shelf/);
-  assert.match(page, /Board set v2/);
+  assert.match(page, /Second/);
+  assert.doesNotMatch(page, /set v\d/);
 
   const json = await h.req("/proposal", { method: "POST", cookie: s.cookie, headers: { "content-type": "application/json", origin: h.origin, "x-csrf-token": s.csrf }, body: JSON.stringify({ id: v2.id, decision: "approve" }) });
   assert.equal(json.status, 200);

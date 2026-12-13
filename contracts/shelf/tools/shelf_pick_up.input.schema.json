@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_pick_up.input.schema.json",
+  "title": "ShelfPickUpInput",
+  "description": "Marks an item handed to you (tagged to your handle, or saved for it) as picked up, so the owner's Handoffs view shows you have it. shelf_get does the same when it opens an item handed to you; use this when you read it another way. An item handed to no one picks up nothing.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The item's id." }
+  }
+}

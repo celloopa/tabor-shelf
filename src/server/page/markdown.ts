@@ -311,7 +311,7 @@ function inline(raw: string, ctx: Ctx, inLink = false): string {
 }
 
 /** The index of the ] that closes the [ at `open`, counting nested brackets and skipping escaped ones; -1 if none. */
-function matching(s: string, open: number): number {
+export function matching(s: string, open: number): number {
   let depth = 0;
   for (let k = open; k < s.length && k < open + 1000; k++) {
     if (s[k] === "\\") {
@@ -325,7 +325,7 @@ function matching(s: string, open: number): number {
 }
 
 /** The index of the ) that ends a link's target, counting nested parentheses; -1 if none. */
-function closingParen(s: string): number {
+export function closingParen(s: string): number {
   let depth = 0;
   for (let k = 0; k < s.length; k++) {
     if (s[k] === "(") depth++;

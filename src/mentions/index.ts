@@ -6,7 +6,7 @@ import { knownHandles, splitKnown } from "./known.ts";
 import { enqueue } from "./outbox.ts";
 
 export { knownHandles, splitKnown } from "./known.ts";
-export { enqueue, getRow, listRows, migrateMentions, type OutboxRow } from "./outbox.ts";
+export { cancelQueued, enqueue, leftQueued, getRow, listRows, migrateMentions, type OutboxRow } from "./outbox.ts";
 export { createSender, commentBody, type FetchLike } from "./send.ts";
 export { BACKOFF_MS, drain, MAX_ATTEMPTS, startMentionWorker, WAIT_MS, type LogLine } from "./worker.ts";
 
@@ -19,6 +19,8 @@ interface QueueInput {
   note?: string | undefined;
   /** One per tag call; see tagIdemKey. */
   idemKey: string;
+  /** Hold the send until then (epoch ms): a handoff from the owner's page waits out its undo window. */
+  notBefore?: number | undefined;
   /** The handles owner-services knows (default: TABOR_MENTION_HANDLES or empty). */
   known?: ReadonlySet<string>;
 }
@@ -32,7 +34,8 @@ export interface Mentions {
 export function queueMentions(db: DatabaseSync, input: QueueInput, now: number = Date.now()): Mentions {
   const { known, unknown } = splitKnown(input.handles, input.known ?? knownHandles());
   if (known.length) {
-    enqueue(db, { itemId: input.itemId, itemTitle: input.itemTitle, handles: known, taggedBy: input.taggedBy, note: input.note, idemKey: input.idemKey }, now);
+    // notBefore holds only the send (next_at); the row's created_at and id keep the real time.
+    enqueue(db, { itemId: input.itemId, itemTitle: input.itemTitle, handles: known, taggedBy: input.taggedBy, note: input.note, idemKey: input.idemKey }, now, input.notBefore);
   }
   return { queued: known, unknown };
 }

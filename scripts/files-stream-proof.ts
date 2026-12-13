@@ -1,3 +1,4 @@
+import { mp4 } from "../test/fixtures/video.ts";
 // Standalone 150 MB streaming memory proof. Run with --expose-gc; only fake HTTP and scratch disk.
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
@@ -8,7 +9,7 @@ const bucket=await fakeS3(), h=makeShelf();
 try {
   const files=new ItemFiles(h.shelf,{config:bucket.config,storageFetch:bucket.fetch});
   const item=h.shelf.save({actor:h.owner,text:"Synthetic stream proof"}).item!;
-  const head=Buffer.from("0000ftypisom");
+  const head=mp4();
   const warm=await files.attach(h.researcher,item.id,new ReadableStream({start(c){c.enqueue(head);c.close();}}));
   await files.delete(h.owner,item.id,warm.id);
   global.gc?.();

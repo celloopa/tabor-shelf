@@ -262,9 +262,10 @@ test("the private toggle sets visibility through the store; an agent no longer s
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { id, visibility: "private", changed: true });
   assert.equal(h.shelf.get({ actor: h.researcher, id: id! }), null);
-  const html = await (await h.req("/", { cookie: s.cookie })).text();
-  assert.match(html, /aria-pressed="true"/);
-  assert.match(html, /badge priv/);
+  // The item's own panel shows the toggle pressed; its card carries the Private badge.
+  const html = await (await h.req(`/?view=all&item=${id}`, { cookie: s.cookie })).text();
+  assert.match(html, /data-vis data-action-scope>.*aria-pressed="true"/s);
+  assert.match(html, /<span class="badge priv">Private<\/span>/);
   const back = await h.req("/visibility", { method: "POST", cookie: s.cookie, headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: s.csrf, id: id!, visibility: "shared" }).toString() });
   assert.equal(back.status, 303);
   assert.ok(h.shelf.get({ actor: h.researcher, id: id! }));
@@ -279,14 +280,19 @@ test("hostile saved text is escaped everywhere and marked as from the page; the 
   h.shelf.setEnrichment(id!, { state: "done", title: hostile, description: `<img src=x onerror=alert(3)> ${hostile}`, classifiers: { type: "article", topics: ["design"], source: "example.com", why: `"><svg onload=alert(4)>` } });
   h.shelf.save({ actor: h.writer, url: "https://example.com/synthetic/researcher-0", note: `</textarea><script>alert(5)</script>` });
   const s = await h.session();
-  const res = await h.req("/", { cookie: s.cookie });
+  // The new saves' wall and the item's panel: every place the saved text shows.
+  const res = await h.req(`/?view=all&state=suggested&item=${id}`, { cookie: s.cookie });
   const html = await res.text();
   assert.ok(!html.includes("<script>alert"), "no raw script tag");
   assert.ok(!html.includes("<img src=x"), "no raw img tag");
   assert.ok(!html.includes("<svg onload"), "no raw svg tag");
   assert.ok(!html.includes(`"onerror="`), "no attribute break-out");
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;&quot;onerror=&quot;alert(2)"));
-  assert.match(html, /class="tp"[^>]*>from the page</);
+  // One quiet line in plain words, not a tracked-caps label.
+  assert.match(html, /<p class="meta">Title and summary are from the page\.<\/p>/);
+  assert.doesNotMatch(html, /class="tp"/);
+  // A card's title is the page's words too: it says so on hover, and the panel says so in text.
+  assert.match(html, /<a class="ct" href="[^"]+" title="[^"]*the page[^"]*">&lt;script&gt;/);
   const csp = res.headers.get("content-security-policy")!;
   assert.match(csp, /default-src 'self'/);
   assert.match(csp, /script-src 'self'(;|$)/);
@@ -309,21 +315,23 @@ test("links to saved URLs are http(s) only; esc covers the five characters and t
 test("pages render with 0 items and with 100: counts, the first 50 rows, and keep-all for what is shown", async () => {
   const h = setup();
   const s = await h.session();
-  const empty = await (await h.req("/", { cookie: s.cookie })).text();
+  const empty = await (await h.req("/?view=all&state=suggested", { cookie: s.cookie })).text();
   assert.match(empty, /Nothing to review/);
-  assert.match(empty, /data-count="review">0</);
-  assert.doesNotMatch(empty, /class="row"/);
-  for (const tab of ["shelf", "tossed"]) assert.equal((await h.req(`/?tab=${tab}`, { cookie: s.cookie })).status, 200);
+  assert.match(empty, /data-count="suggested">0</);
+  assert.doesNotMatch(empty, /<article class="card"/);
+  for (const path of ["/", "/?tab=shelf", "/?tab=tossed", "/?view=projects", "/?view=trail", "/?view=janitor"]) assert.equal((await h.req(path, { cookie: s.cookie })).status, 200, path);
 
   h.suggest(100);
-  const full = await (await h.req("/", { cookie: s.cookie })).text();
-  assert.match(full, /data-count="review">100</);
-  assert.equal(full.match(/<li class="row"/g)!.length, 50);
+  const full = await (await h.req("/?view=all&state=suggested", { cookie: s.cookie })).text();
+  assert.match(full, /data-count="suggested">100</);
+  assert.equal(full.match(/<article class="card"/g)!.length, 50);
   assert.match(full, /Showing 50 of 100/);
-  const keepAll = /<div class="batch">.*?<\/form>/s.exec(full)![0];
+  const keepAll = /<form [^>]*data-review="keep">(?:(?!<\/form>).)*Keep all 50<\/button><\/form>/s.exec(full)![0];
   assert.equal(keepAll.match(/name="ids"/g)!.length, 50);
-  assert.match(keepAll, /Keep all 50/);
-  assert.match(full, /<kbd>a<\/kbd>/);
+  assert.match(full, /<kbd>a<\/kbd> keep/);
+  // Home is the boards: the loose New saves stack carries the count.
+  const home = await (await h.req("/", { cookie: s.cookie })).text();
+  assert.match(home, /<b class="newn">100 new<\/b>/);
 });
 
 test("tabs, search and filters: kept and tossed items sit in their tabs; a search and a saver filter narrow the list", async () => {
@@ -338,14 +346,18 @@ test("tabs, search and filters: kept and tossed items sit in their tabs; a searc
   assert.ok(shelf.includes(`id="i-${a}"`) && !shelf.includes(`id="i-${b}"`));
   const tossed = await (await h.req("/?tab=tossed", { cookie: s.cookie })).text();
   assert.ok(tossed.includes(`id="i-${b}"`));
-  assert.match(tossed, />Restore<kbd>/);
+  assert.match(tossed, />Restore<\/button>/);
   const found = await (await h.req("/?tab=shelf&q=typography", { cookie: s.cookie })).text();
   assert.ok(found.includes(`id="i-${a}"`));
   const bySaver = await (await h.req("/?saver=writer", { cookie: s.cookie })).text();
   assert.ok(bySaver.includes(`id="i-${m}"`) && !bySaver.includes(`id="i-${b}"`));
   const bad = await h.req("/?type=nonsense", { cookie: s.cookie });
   assert.equal(bad.status, 200);
-  assert.match(await bad.text(), /didn&#39;t work/);
+  // His words on the page; the store's reason goes to the log.
+  const badHtml = await bad.text();
+  assert.match(badHtml, /Couldn&#39;t search with those filters\. Clear them and try again\./);
+  assert.doesNotMatch(badHtml, /: type\./);
+  assert.ok(h.lines.some((l) => l.op === "view" && l.ok === false && l.reason === "invalid"));
 });
 
 test("createApp mounts the page beside /mcp and /v1; assets are served", async () => {
@@ -355,13 +367,13 @@ test("createApp mounts the page beside /mcp and /v1; assets are served", async (
   assert.equal((await h.app.request("/v1/health")).status, 200);
   const css = await h.app.request("/assets/shelf.css");
   assert.match(css.headers.get("content-type")!, /text\/css/);
-  assert.match(await css.text(), /--kit-surface-canvas/);
+  assert.match(await css.text(), /--canvas:/);
   const js = await h.app.request("/assets/shelf.js");
   assert.match(js.headers.get("content-type")!, /javascript/);
   assert.equal((await h.app.request("/assets/../app.ts")).status, 404);
 });
 
-test("the page wears the kit (APP-64): its stylesheets are served, dark mode follows the phone, and the markup is the kit's", async () => {
+test("the kit's stylesheets stay served for typed pages; the library page (APP-94) has its own sheet with one token scale and kit Button markup", async () => {
   const h = harness();
   const sheet = async (name: string) => {
     const r = await h.app.request(`/assets/${name}`);
@@ -379,34 +391,45 @@ test("the page wears the kit (APP-64): its stylesheets are served, dark mode fol
   assert.match(await sheet("kit-sdk.css"), /\[data-slot="tabs-tab"\]\[data-selected\]/);
   assert.match(await sheet("kit-button.css"), /\.kit-button\[data-size="touch"\]/);
   assert.match(await sheet("kit-field.css"), /\.kit-field__input \{/);
-  // The page's own sheet copies no role values: it only uses them.
-  assert.doesNotMatch(await sheet("shelf.css"), /--kit-[a-z-]+\s*:/);
   assert.throws(() => modeBlock(":root { --kit-space-2: 2px; }", "cello-dusk"), /no cello-dusk mode/);
+  // The library's sheet: every font size, space and radius outside :root is a token, and dark follows the phone.
+  const css = await sheet("shelf.css");
+  const rules = css.replace(/:root\s*\{[^}]*\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const prop of ["font-size", "gap", "padding", "margin", "border-radius", "row-gap", "column-gap"]) {
+    for (const m of rules.matchAll(new RegExp(`(?<![-\\w])${prop}(?:-[a-z]+)?\\s*:\\s*([^;}]+)`, "g"))) {
+      const raw = m[1]!.replace(/var\(--[\w-]+\)/g, "").replace(/calc\(|\)|-1 \*|\*|\+|-(?=\s)/g, " ");
+      assert.doesNotMatch(raw, /\d+(px|rem|em)\b/, `${prop}: ${m[1]} is off the token scale`);
+    }
+  }
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)/);
 
   const p = setup();
-  p.suggest(2);
+  const [id] = p.suggest(2);
   const s = await p.session();
-  const html = await (await p.req("/", { cookie: s.cookie })).text();
-  assert.match(html, /<html lang="en" data-kit-mode="cello-day">/);
+  const html = await (await p.req(`/?view=all&state=suggested&item=${id}`, { cookie: s.cookie })).text();
+  assert.match(html, /<html lang="en">/);
   const sheets = [...html.matchAll(/<link rel="stylesheet" href="\/assets\/([^"?]+)\?v=/g)].map((m) => m[1]);
-  assert.deepEqual(sheets, ["tokens.css", "kit-mode.css", "kit-sdk.css", "kit-button.css", "kit-field.css", "shelf.css"]);
-  // The tab bar: UI SDK tab parts, the current tab marked for sdk.css and still aria-current for assistive tech.
-  assert.match(html, /<nav class="tabs" aria-label="Shelf" data-slot="tabs-list" data-orientation="horizontal">/);
-  assert.equal(html.match(/<a href="[^"]*" data-slot="tabs-tab" data-orientation="horizontal"/g)!.length, 4);
-  assert.match(html, /data-slot="tabs-tab" data-orientation="horizontal" aria-current="page" data-selected="">To review/);
-  // Every button is a kit Button with a style and a size; keep is primary, toss secondary, sign out quiet.
-  const buttons = html.match(/<button[^>]*>/g)!;
-  for (const b of buttons) assert.match(b, /class="kit-button[^"]*" data-style="(primary|secondary|quiet)" data-size="touch"/, b);
-  assert.match(html, /class="kit-button keep" data-style="primary" data-size="touch" aria-keyshortcuts="a">Keep<kbd>a<\/kbd>/);
-  assert.match(html, /class="kit-button toss" data-style="secondary" data-size="touch" aria-keyshortcuts="x">Toss<kbd>x<\/kbd>/);
-  assert.match(html, /class="kit-button keep all" data-style="primary"[^>]*>Keep all 2<kbd>A<\/kbd>/);
-  assert.match(html, /class="kit-button" data-style="quiet" data-size="touch">Sign out</);
-  assert.match(html, /class="kit-button toggle" data-style="secondary" data-size="touch" aria-pressed="false"><span>Private: <b>off<\/b><\/span>/);
-  assert.match(html, /type="button" class="kit-button" data-style="secondary" data-size="touch" id="undo">Undo<kbd>u<\/kbd>/);
-  // Search and filters are kit fields: a label tied to its control by id, the control with kit-field__input.
-  for (const [id, name] of [["find-q", "q"], ["find-saver", "saver"], ["find-type", "type"], ["find-topic", "topic"], ["find-source", "source"]]) {
-    assert.match(html, new RegExp(`<label class="kit-field__label sr" for="${id}">`), id);
-    assert.match(html, new RegExp(`<(input|select) id="${id}" class="kit-field__input"[^>]* name="${name}"`), id);
+  assert.deepEqual(sheets, ["shelf.css"]);
+  // The sections: Boards (home), Projects, Trail; the current one marked for assistive tech.
+  assert.match(html, /<nav class="tabs" aria-label="Sections"><a href="\/" aria-current="page">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  // Every button is a kit Button with a style and a size, except a board chip in add-to-board and the parts of the
+  // Use segmented control.
+  for (const b of html.match(/<button[^>]*>/g)!) assert.match(b, /class="(kit-button[^"]*" data-style="(primary|secondary|quiet)" data-size="(compact|touch)"|chip")|aria-pressed="(true|false)" data-action="life"/, b);
+  // Keep and toss share one style in a row; keep-all is the head's one primary.
+  assert.match(html, /class="kit-button keep" data-style="secondary" data-size="compact" data-action="keep">Keep<\/button>/);
+  assert.match(html, /class="kit-button toss" data-style="secondary" data-size="compact" data-action="toss">Toss<\/button>/);
+  // A new card's New mark sits on its state line; Keep and Toss alone share the row under it, so it never wraps on a phone.
+  assert.match(html, /<div class="crow"><span class="newn">New<\/span><\/div>\n<div class="acts"><form [^>]*data-review="keep">(?:(?!<\/div>).)*?<\/form><form [^>]*data-review="toss">(?:(?!<\/div>).)*?<\/form><\/div>/s);
+  assert.doesNotMatch(html, /newrow/);
+  assert.match(html, /class="kit-button keep all" data-style="primary" data-size="touch" data-action="keep">Keep all 2<\/button>/);
+  assert.match(html, /class="kit-button" data-style="secondary" data-size="compact">Sign out</);
+  assert.match(html, /class="kit-button toggle" data-style="secondary" data-size="touch" aria-pressed="false" data-action="private"><span>Private: <b>off<\/b><\/span>/);
+  assert.match(html, /type="button" class="kit-button" data-style="secondary" data-size="touch" id="undo">Undo</);
+  // Search and filters: a label tied to its control by id.
+  assert.match(html, /<label class="sr" for="q">Search the shelf<\/label>.*<input id="q" name="q" type="search"/s);
+  for (const [fid, name] of [["find-saver", "saver"], ["find-type", "type"], ["find-source", "source"]]) {
+    assert.match(html, new RegExp(`<label class="sr" for="${fid}">`), fid);
+    assert.match(html, new RegExp(`<(input|select) id="${fid}" name="${name}"`), fid);
   }
   const signin = await (await p.req("/signin")).text();
   assert.match(signin, /<label class="kit-field__label" for="key">Owner key<\/label>\s*<input id="key" class="kit-field__input" name="key" type="password"/);

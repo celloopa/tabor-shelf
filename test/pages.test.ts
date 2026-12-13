@@ -93,7 +93,7 @@ test("the 100,000-character limit: the store, the MCP tool and the REST route ta
   assert.equal(over.isError, true);
   assert.equal(over.out.error.code, "invalid");
 
-  const r1 = await h.post("/v1/pages", h.keys.workers!, { title: "Long", body: full });
+  const r1 = await h.post("/v1/pages", h.keys.workers!, { title: "Long, over REST", body: full });
   assert.equal(r1.status, 201);
   const r2 = await h.post("/v1/pages", h.keys.workers!, { title: "Long", body: `${full}a` });
   assert.equal(r2.status, 400);
@@ -103,7 +103,7 @@ test("the 100,000-character limit: the store, the MCP tool and the REST route ta
 test("scope shelf:page: saves pages and reads only its own; no links, no other key's pages, nothing else listed", async () => {
   const h = setup();
   const tools = (await h.list("workers")).map((t) => t.name).sort();
-  assert.deepEqual(tools, ["shelf_get", "shelf_page_save"]);
+  assert.deepEqual(tools, ["shelf_get", "shelf_page_save", "shelf_search"]);
   // No link or idea saves: the tool isn't listed, and the store refuses it outright.
   const save = await h.call("workers", "shelf_save", { url: "https://example.com/a" });
   assert.equal(save.rpcError?.code, -32602);
@@ -112,10 +112,13 @@ test("scope shelf:page: saves pages and reads only its own; no links, no other k
 
   const mine = (await h.call("workers", "shelf_page_save", { title: "Mine", body: REPORT, ticket: "APP-289" })).out;
   assertResult("shelf_page_save", mine);
-  const theirs = h.page("workers2");
-  const groks = h.page("researcher");
+  const theirs = h.page("workers2", { title: "Their report" });
+  const groks = h.page("researcher", { title: "Researcher's report" });
   const link = h.shelf.save({ actor: h.researcher, url: "https://example.com/shared-link" }).item!;
 
+  const own = await h.call("workers", "shelf_search", { q: "sample" });
+  assertResult("shelf_search", own.out);
+  assert.deepEqual(own.out.hits.map((hit: any) => hit.item.id), [mine.id]);
   const got = await h.call("workers", "shelf_get", { id: mine.id });
   assert.equal(got.out.item.id, mine.id);
   assert.ok(got.out.thirdParty.fields.includes("body"), "a page's body is named as someone else's words");
@@ -135,8 +138,8 @@ test("pages are seen by the owner and every reading key; any write key or the ow
     const r = await h.call(who, "shelf_get", { id: p.id });
     assert.equal(r.out.item?.id, p.id, who);
   }
-  assert.ok(h.page("owner"));
-  assert.ok(h.page("researcher"));
+  assert.ok(h.page("owner", { title: "Owner report" }));
+  assert.ok(h.page("researcher", { title: "Researcher report" }));
   assert.throws(() => h.page("reader"), (e: any) => e.code === "forbidden");
   assert.equal((await h.list("reader")).some((t) => t.name === "shelf_page_save"), false);
   assert.equal((await h.list("researcher")).some((t) => t.name === "shelf_page_save"), true);
@@ -147,7 +150,7 @@ test("pages are seen by the owner and every reading key; any write key or the ow
   assert.equal(noKey.status, 401);
 });
 
-test("kept apart: no context pack, review queue, shelf tab, boards, enrichment, tags or plain search ever holds a page", async () => {
+test("kept apart: no context pack, review queue, shelf tab, boards, enrichment, tags or meaning-only search ever holds a page", async () => {
   const h = setup();
   h.shelf.save({ actor: h.owner, url: "https://example.com/kept-report-words", note: "builder report words" });
   h.shelf.save({ actor: h.researcher, url: "https://example.com/suggested-report" });
@@ -169,7 +172,9 @@ test("kept apart: no context pack, review queue, shelf tab, boards, enrichment, 
     none(h.shelf.recent({ actor: h.owner, state: [...state], limit: 50 }).items.map((i) => i.id), `recent ${state}`);
   }
   for (const mode of ["hybrid", "word", "meaning"] as const) {
-    none((await h.shelf.search({ actor: h.owner, q: "builder report words", mode })).hits.map((x) => x.item.id), `search ${mode}`);
+    const ids = (await h.shelf.search({ actor: h.owner, q: "builder report words", mode })).hits.map(x => x.item.id);
+    if (mode === "meaning") none(ids, mode);
+    else for (const id of pageIds) assert.ok(ids.includes(id), mode);
   }
   // Asked for by kind, they're there, by words too.
   assert.deepEqual(new Set(h.shelf.recent({ actor: h.owner, kind: "page" }).items.map((i) => i.id)), pageIds);
@@ -200,7 +205,7 @@ test("the link's shape: <public address>/p/<id>, from the REST route and the MCP
   assert.deepEqual(Object.keys(r).sort(), ["id", "ticket", "url"]);
   assert.match(r.url, new RegExp(`^https://shelf\\.example\\.com/shelf/p/${ULID}$`));
   assert.equal(r.url.endsWith(`/p/${r.id}`), true);
-  const mcp = await pub.call("workers", "shelf_page_save", { title: "Report", body: REPORT });
+  const mcp = await pub.call("workers", "shelf_page_save", { title: "Follow-up", body: REPORT });
   assert.match(mcp.out.url, new RegExp(`^https://shelf\\.example\\.com/shelf/p/${ULID}$`));
   assert.ok(pub.lines.some((l) => l.kind === "shelf_call" && l.tool === "rest_page" && l.ok === true));
   assert.ok(!JSON.stringify(pub.lines).includes("tsk_"), "the log never holds a key");
@@ -305,7 +310,7 @@ test("his page: /p/<id> behind his session, inert, with the page's own images in
   assert.match(html, /<h1>Builder report<\/h1>/);
   assert.match(html, /<a href="https:\/\/hive\.example\.com\/app\/t\/APP-289" target="_blank" rel="noopener noreferrer">APP-289<\/a>/);
   assert.match(html, /page by <span class="who">workers<\/span>/);
-  assert.match(html, /data-kit-mode="cello-day"/);
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/shelf\.css\?v=/);
 
   // Not a page, or no such id: 404, with the same answer.
   const link = h.shelf.save({ actor: h.researcher, url: "https://example.com/not-a-page" }).item!;

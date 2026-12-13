@@ -266,11 +266,12 @@ test("failed jobs show on his page as an escaped Digests note and the owner API 
       h.shelf.failDigest(worker, item.id, { lease: c.lease, failureReason: "source-unavailable" });
     }
     const cookie = `tabor_session=${h.app.page.sessions.open(h.owner).id}`;
-    const page = await h.app.request("/?tab=shelf", { headers: { cookie } });
+    const page = await h.app.request("/", { headers: { cookie } });
     assert.equal(page.status, 200);
     const html = await page.text();
-    assert.ok(html.includes("Digests · 1 failed"));
-    assert.ok(html.includes("source-unavailable"));
+    // His page says it in plain words; the worker's reason is for the owner API, not the page.
+    assert.ok(html.includes("1 video couldn't be read"));
+    assert.ok(!html.includes("source-unavailable"));
     assert.ok(html.includes("&lt;script&gt;untrusted&lt;/script&gt;"));
     assert.ok(!html.includes("<script>untrusted</script>"));
     const response = await h.app.request("/v1/digest/jobs?state=failed", { headers: { authorization: `Bearer ${h.keys.owner}` } });
@@ -362,7 +363,7 @@ test("migration 10 applies to a copy of a v9 database", async () => {
     for (const m of MIGRATIONS.filter(m => m.version <= 9)) { db.exec(m.sql); db.prepare("INSERT INTO schema_migrations VALUES (?, ?, ?)").run(m.version, m.name, "2026-12-01"); }
     db.close(); copyFileSync(original, copy);
     const upgraded = new DatabaseSync(copy);
-    assert.deepEqual(migrate(upgraded), [10]);
+    assert.deepEqual(migrate(upgraded), MIGRATIONS.filter(m => m.version > 9).map(m => m.version));
     assert.deepEqual(migrate(upgraded), []);
     upgraded.close();
   } finally { rmSync(root, { recursive: true, force: true }); }

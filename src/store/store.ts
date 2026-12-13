@@ -4,12 +4,15 @@
 import { DIGEST_FIELDS, validDigest, validTimes, digestWords, digestChunks, type Digest, type DigestInput, type DigestEdit, type DigestClaim, type DigestJob } from "./digest.ts";
 import { THIRD_PARTY_RULE } from "../tools/third-party.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { bundleMediaRefs, imageMime, localMediaId, MEDIA_BYTES, MEDIA_PER_HOUR, type MediaRef } from "./media.ts";
-import type { ShelfFile, ShelfItem, Saver, Tag, ItemState, ItemKind, ItemType, Topic, Classifiers, Visibility, ShelfReviewResult, ShelfBoard, ShelfBoardProposal, BoardRef, ProposalState } from "../generated/types.ts";
+import { bundleMediaRefs, decodesImage, imageMime, localMediaId, MEDIA_BYTES, MEDIA_PER_HOUR, type MediaRef } from "./media.ts";
+import type { ItemPicture, ShelfFile, ShelfItem, Saver, Tag, ItemState, ItemKind, ItemType, Topic, Classifiers, Visibility, ShelfReviewResult, ShelfBoard, ShelfBoardProposal, BoardRef, ProposalState } from "../generated/types.ts";
 import { vocabulary } from "../generated/contract.ts";
 import { migrate } from "./migrations.ts";
-import { pageDocError, pageImages, type WorkerPage, type PageRecord, type StoredPageDoc } from "./page-doc.ts";
+import { bundleTagMediaRefs, IMAGE_MIMES, isLocalNonMediaRoute, isPagePreview, NUL_CHAR, pageDocError, pageImages, pageMediaUrlError, VIDEO_MIMES, type TypedMediaRef, type WorkerPage, type PageRecord, type StoredPageDoc } from "./page-doc.ts";
+import { proseVoice, studyVoice } from "./voice.ts";
+import { needsVisual } from "./evidence.ts";
 import { normalizeUrl, urlKeyOf, baseHost, UrlError } from "./normalize.ts";
 import { ulid } from "./ulid.ts";
 import { hashKey, newKey, sameHash, isValidScope, importScope, KEY_PATTERN, KEY_NAME_PATTERN, SOURCE_PATTERN } from "./keys.ts";
@@ -24,6 +27,8 @@ const ENRICH_ATTEMPTS = 3;
 export const ENRICH_BACKOFF_MS = [5 * 60_000, 30 * 60_000] as const;
 const ENRICH_RETRYABLE: ReadonlySet<string> = new Set(["fetch-timeout", "model-error", "embed-error"]);
 const ALL_STATES: readonly ItemState[] = ["suggested", "kept", "tossed"];
+/** What a non-owner key may read, whatever it asks for: the one rule readFilter and readableBy share. */
+const NON_OWNER_READ = "i.visibility = 'shared' AND i.state <> 'tossed'";
 const DEFAULT_STATES: readonly ItemState[] = ["suggested", "kept"];
 const SYSTEM = "(system)";
 const CLI = "(cli)";
@@ -53,6 +58,9 @@ export interface ShelfConfig {
   agentSaves?: "suggest" | "direct";
   /** Hosts the save refuses (and their subdomains). Default env TABOR_DENY_HOSTS, comma-separated. */
   denyHosts?: readonly string[];
+  /** Auto intake (spec part 19): a writer's new link, idea or research study goes on the shelf without waiting for review.
+   *  Default env TABOR_AUTO_INTAKE=1; off otherwise. */
+  autoIntake?: boolean;
   embedder?: Embedder;
   now?: () => Date;
 }
@@ -119,6 +127,17 @@ interface SearchResult {
   meaningUnavailable?: true;
 }
 
+/** A picture URL as fetch-meta cleans it: http(s), at most 1,000 characters, no login. */
+/** A name or title as compared for duplicates: case and runs of whitespace don't count, nothing else is folded. */
+function sameName(v: string): string {
+  return v.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function isPictureUrl(v: unknown): v is string {
+  if (typeof v !== "string" || v.length > 1000) return false;
+  try { const u = new URL(v); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password; } catch { return false; }
+}
+
 interface EnrichmentPatch {
   state: "pending" | "done" | "failed";
   title?: string;
@@ -126,6 +145,8 @@ interface EnrichmentPatch {
   classifiers?: Classifiers;
   model?: string;
   error?: string;
+  /** A link's preview picture URL from its page's metadata (APP-103): queued for the picture fetch, never shown. */
+  image?: string;
 }
 
 interface KeyInfo {
@@ -175,15 +196,44 @@ const PAGE_TITLE_MAX = 200;
 export const PAGE_BODY_MAX = 100_000;
 const PAGE_IMAGES_MAX = 3;
 const TICKET_PATTERN = /^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,8}$/;
-/** An image a page may show: https only, no login, none of the characters that would end a CSP source or an attribute. */
-const PAGE_IMAGE_PATTERN = /^https:\/\/[^\s;,'"]+$/;
 
 const BOARDS_MAX = 20;
 const PROPOSAL_REFS_MAX = 2000;
 const PROPOSAL_STATES: readonly ProposalState[] = ["pending", "approved", "rejected", "superseded"];
 
 type Row = Record<string, unknown>;
+
+/** One automatic intake change (spec part 19), for the owner. needsEvidence marks a study withheld for a missing figure. */
+export interface IntakeChange {
+  id: string;
+  itemId: string;
+  kind: "link" | "idea" | "research";
+  title: string;
+  by: string;
+  at: string;
+  canUndo: boolean;
+  undone: boolean;
+  needsEvidence?: boolean;
+}
+const INTAKE_LIST_MAX = 100;
+
+/** One handoff as the store holds it (spec part 17): who passed which item to whom, when, and when it was picked up. */
+export interface StoreHandoff {
+  itemId: string;
+  from: string;
+  to: string;
+  at: string;
+  via: "tag" | "save";
+  note?: string;
+  pickedUpAt?: string;
+}
 type Where = { sql: string; params: SQLInputValue[] };
+type PageWhere = Where & { join: string };
+/** A ranked hit: an item's seq, or (page) a chosen reference's page seq. */
+type Ranked = { seq: number; score: number; page?: true; allTerms?: boolean };
+const searchTerms = (q: string) => [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 32).map((t) => `"${t}"`);
+/** Over pages aliased `p`: a research page chosen as a reference (APP-119). */
+const REFERENCED = "p.type = 'research' AND EXISTS (SELECT 1 FROM page_references r WHERE r.page_id = p.id)";
 
 const TOPICS = new Set<string>(vocabulary.topics.map((t) => t.slug));
 const TYPES = new Set<string>(vocabulary.types.map((t) => t.slug));
@@ -193,6 +243,7 @@ export class Shelf {
   readonly ownerHandle: string;
   private readonly agentSaves: "suggest" | "direct";
   private readonly denyHosts: string[];
+  private readonly autoIntake: boolean;
   private readonly embedder: Embedder | undefined;
   private readonly now: () => Date;
   private readonly actors = new WeakSet<Actor>();
@@ -203,12 +254,13 @@ export class Shelf {
     const env = process.env;
     this.db = new DatabaseSync(config.path ?? env.TABOR_DB ?? ":memory:");
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    migrate(this.db);
+    this.now = config.now ?? (() => new Date());
+    migrate(this.db, this.now);
     this.ownerHandle = config.ownerHandle ?? "owner";
     this.agentSaves = config.agentSaves ?? (env.TABOR_AGENT_SAVES === "direct" ? "direct" : "suggest");
     this.denyHosts = (config.denyHosts ?? (env.TABOR_DENY_HOSTS ?? "").split(",")).map((h) => h.trim().toLowerCase()).filter(Boolean);
+    this.autoIntake = config.autoIntake ?? env.TABOR_AUTO_INTAKE === "1";
     this.embedder = config.embedder;
-    this.now = config.now ?? (() => new Date());
   }
 
   close(): void {
@@ -276,10 +328,25 @@ export class Shelf {
   }
 
   revokeKey(name: string): boolean {
-    const res = this.db.prepare("UPDATE keys SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL").run(this.iso(), name);
-    // A revoked key ends its page sessions at once (spec part 7).
-    this.db.prepare("DELETE FROM page_sessions WHERE key_name = ?").run(name);
+    const done = this.revokeRow(name);
     this.audit("keys.revoke", CLI, null);
+    return done;
+  }
+
+  /** The owner revokes a key from his page or a tool (a connected app's, spec part 16): owner-checked, audited as his. */
+  revokeKeyAs(actor: Actor, name: string): boolean {
+    return this.call("keys.revoke", actor, null, () => {
+      this.requireOwner(actor);
+      return this.revokeRow(name);
+    });
+  }
+
+  private revokeRow(name: string): boolean {
+    const res = this.db.prepare("UPDATE keys SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL").run(this.iso(), name);
+    // A revoked key ends its page sessions at once (spec part 7), and a connected app's OAuth tokens and codes (part 16).
+    this.db.prepare("DELETE FROM page_sessions WHERE key_name = ?").run(name);
+    this.db.prepare("DELETE FROM oauth_tokens WHERE key_name = ?").run(name);
+    this.db.prepare("DELETE FROM oauth_codes WHERE key_name = ?").run(name);
     return Number(res.changes) > 0;
   }
 
@@ -304,12 +371,16 @@ export class Shelf {
     return actor && this.isOwner(actor) ? actor : null;
   }
 
-  /** Reconstitute a live key identity from a server-side hashed capability row, never from a caller's key name. */
-  actorFor(keyName: string): Actor | null {
+  /** Reconstitute a live key identity from a server-side hashed capability row, never from a caller's key name. With
+   *  `within` (an OAuth token's granted scope, spec part 16), the actor holds only the key's scopes that are also in
+   *  it, and none left makes no actor. */
+  actorFor(keyName: string, within?: readonly string[]): Actor | null {
     if (typeof keyName !== "string" || !KEY_NAME_PATTERN.test(keyName)) return null;
     const r = this.db.prepare("SELECT name, handle, scopes FROM keys WHERE name = ? AND revoked_at IS NULL").get(keyName) as Row | undefined;
     if (!r) return null;
-    const actor: Actor = Object.freeze({ keyName: r.name as string, handle: r.handle as string, scopes: Object.freeze((r.scopes as string).split(" ")) });
+    const scopes = (r.scopes as string).split(" ").filter((s) => !within || within.includes(s));
+    if (scopes.length === 0) return null;
+    const actor: Actor = Object.freeze({ keyName: r.name as string, handle: r.handle as string, scopes: Object.freeze(scopes) });
     this.actors.add(actor);
     return actor;
   }
@@ -320,8 +391,26 @@ export class Shelf {
   }
 
   fileRefs(id: string): ShelfFile[] {
-    return (this.db.prepare("SELECT id,mime,bytes,added_by,added_at FROM item_files WHERE item_id=? ORDER BY added_at,id").all(id) as unknown as Omit<ShelfFile, "url">[])
-      .map(r => ({ ...r, url: `/f/${r.id}` }));
+    const rows = this.db.prepare(`SELECT f.id,f.mime,f.bytes,f.added_by,f.added_at,p.duration_ms,p.failures
+      FROM item_files f LEFT JOIN clip_previews p ON p.file_id=f.id
+      WHERE f.item_id=? AND f.id NOT IN (SELECT file_id FROM item_pictures WHERE item_id=? AND file_id IS NOT NULL)
+      ORDER BY f.added_at,f.id`).all(id, id) as unknown as (Omit<ShelfFile,"url"> & {duration_ms: number | null; failures: number | null})[];
+    return rows.map(row => this.fileRef(row));
+  }
+
+  private fileRef({duration_ms, failures, ...file}: Omit<ShelfFile,"url"> & {duration_ms: number | null; failures: number | null}): ShelfFile {
+      const url = `/f/${file.id}`;
+      const out: ShelfFile = { ...file, url };
+      if (file.mime.startsWith("video/")) out.preview = duration_ms
+        ? { state: "ready", durationMs: duration_ms, poster: url + "/poster" }
+        : { state: (failures ?? 0) >= 3 ? "failed" : "pending" };
+      return out;
+  }
+
+  /** A link's stored preview picture (APP-103), an item file read through the same /f/ route and visibility. */
+  pictureRef(id: string): ItemPicture | undefined {
+    const r = this.db.prepare("SELECT f.id, f.mime, f.bytes FROM item_pictures p JOIN item_files f ON f.id = p.file_id WHERE p.item_id = ? AND p.state = 'done'").get(id) as { id: string; mime: ItemPicture["mime"]; bytes: number } | undefined;
+    return r ? { id: r.id, mime: r.mime, bytes: Number(r.bytes), url: `/f/${r.id}` } : undefined;
   }
 
   // ---------------------------------------------------------------- access
@@ -452,6 +541,317 @@ export class Shelf {
     }));
   }
 
+  // ---------------------------------------------------------------- handoffs (spec part 17, APP-106)
+
+  /** The newest time this item was passed to a handle by someone else: a tag to it, or a save for it. */
+  private lastPass(seq: number, handle: string): string | undefined {
+    const r = this.db.prepare(`SELECT max(at) AS at FROM (
+        SELECT g.at FROM tags g WHERE g.item_seq = ? AND g.handle = ? AND g.by <> g.handle
+        UNION ALL SELECT s.at FROM savers s, json_each(s.for_json) f WHERE s.item_seq = ? AND f.value = ? AND s.by <> f.value)`).get(seq, handle, seq, handle) as Row;
+    return (r.at as string | null) ?? undefined;
+  }
+
+  /**
+   * The key's handle picks an item up: a handoff to it that is still waiting (passed after its last pickup) is marked
+   * picked up now. `get` is shelf_get's quiet note (audited only when it records), `mark` is shelf_pick_up, `owner` his
+   * "I've read it" on the page. Null for an item this key can't see; pickedUp false when nothing was handed to it.
+   * recorded is true only when this call made the pickup, false when one was already there (another tab's, say), so
+   * only the call that recorded it may offer to undo it.
+   */
+  pickUp(input: { actor: Actor; id: string; via: "get" | "mark" | "owner" }): { id: string; pickedUp: boolean; at?: string; recorded: boolean } | null {
+    const { actor, via } = input;
+    const id = String(input.id);
+    let recorded = false;
+    const run = () => this.tx(() => {
+      if (via === "owner") this.requireOwner(actor);
+      const f = this.readFilter(actor, { state: ALL_STATES }, true);
+      const row = this.db.prepare(`SELECT i.seq FROM items i WHERE i.id = ? AND ${f.sql}`).get(id, ...f.params) as Row | undefined;
+      if (!row) return null;
+      const passed = this.lastPass(row.seq as number, actor.handle);
+      if (!passed) return { id, pickedUp: false, recorded: false };
+      const last = (this.db.prepare("SELECT max(at) AS at FROM handoff_pickups WHERE item_id = ? AND handle = ?").get(id, actor.handle) as Row).at as string | null;
+      if (last && last >= passed) return { id, pickedUp: true, at: last, recorded: false };
+      const now = this.iso();
+      const at = now >= passed ? now : passed;
+      this.db.prepare("INSERT INTO handoff_pickups (item_id, handle, at, via) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(id, actor.handle, at, via);
+      recorded = true;
+      return { id, pickedUp: true, at, recorded };
+    });
+    if (via !== "get") return this.call("pick-up", actor, id, run);
+    const out = run();
+    if (recorded) this.audit("pick-up", actor.keyName, id);
+    return out;
+  }
+
+  /** Owner only: takes back his own "I've read it" (the page's undo), the pickup he made at that time. */
+  undoPickUp(input: { actor: Actor; id: string; at: string }): { undone: boolean } {
+    return this.call("pick-up.undo", input.actor, input.id, () => {
+      this.requireOwner(input.actor);
+      const r = this.db.prepare("DELETE FROM handoff_pickups WHERE item_id = ? AND handle = ? AND at = ? AND via = 'owner'").run(String(input.id), input.actor.handle, String(input.at));
+      return { undone: Number(r.changes) > 0 };
+    });
+  }
+
+  /**
+   * Owner only: takes back his own handoff of an item to a handle (his tag to it, and the handle in his save's for
+   * list). A handoff the handle has already picked up stays: it was received.
+   */
+  takeBack(input: { actor: Actor; id: string; handle: string; at?: string }): { id: string; handle: string; removed: boolean } {
+    return this.call("take-back", input.actor, input.id, () => this.tx(() => {
+      this.requireOwner(input.actor);
+      const [handle] = this.handles([input.handle], "handle", 1);
+      const row = this.db.prepare("SELECT seq FROM items WHERE id = ?").get(String(input.id)) as Row | undefined;
+      if (!row) throw new ShelfError("not-found", "no such item");
+      const seq = row.seq as number;
+      const me = input.actor.handle;
+      if (input.at !== undefined) {
+        // One handoff, named by when it was made (the page's undo, or a row's Take back): only that tag, or only that
+        // save's for-list entry, goes. An older handoff of the same item to the same handle stays.
+        const at = String(input.at);
+        const tag = this.db.prepare("SELECT 1 FROM tags WHERE item_seq = ? AND by = ? AND handle = ? AND at = ?").get(seq, me, handle!, at);
+        const save = tag ? undefined : this.db.prepare("SELECT 1 FROM savers s, json_each(s.for_json) f WHERE s.item_seq = ? AND s.by = ? AND s.at = ? AND f.value = ?").get(seq, me, at, handle!);
+        if (!tag && !save) return { id: input.id, handle: handle!, removed: false };
+        if (this.db.prepare("SELECT 1 FROM handoff_pickups WHERE item_id = ? AND handle = ? AND at >= ?").get(String(input.id), handle!, at)) throw new ShelfError("conflict", `${handle} has already picked it up`);
+        if (tag) this.db.prepare("DELETE FROM tags WHERE item_seq = ? AND by = ? AND handle = ? AND at = ?").run(seq, me, handle!, at);
+        else this.db.prepare(`UPDATE savers SET for_json = (SELECT json_group_array(value) FROM json_each(savers.for_json) WHERE value <> ?)
+          WHERE item_seq = ? AND by = ? AND at = ?`).run(handle!, seq, me, at);
+        this.db.prepare("UPDATE items SET updated_at = ? WHERE seq = ?").run(this.iso(), seq);
+        this.reindex(seq);
+        return { id: input.id, handle: handle!, removed: true };
+      }
+      const mine = this.db.prepare(`SELECT max(at) AS at FROM (SELECT at FROM tags WHERE item_seq = ? AND by = ? AND handle = ?
+        UNION ALL SELECT s.at FROM savers s, json_each(s.for_json) f WHERE s.item_seq = ? AND s.by = ? AND f.value = ?)`).get(seq, me, handle!, seq, me, handle!) as Row;
+      if (!mine.at) return { id: input.id, handle: handle!, removed: false };
+      const picked = this.db.prepare("SELECT 1 FROM handoff_pickups WHERE item_id = ? AND handle = ? AND at >= ?").get(String(input.id), handle!, mine.at as string);
+      if (picked) throw new ShelfError("conflict", `${handle} has already picked it up`);
+      this.db.prepare("DELETE FROM tags WHERE item_seq = ? AND by = ? AND handle = ?").run(seq, me, handle!);
+      this.db.prepare(`UPDATE savers SET for_json = (SELECT json_group_array(value) FROM json_each(savers.for_json) WHERE value <> ?)
+        WHERE item_seq = ? AND by = ? AND EXISTS (SELECT 1 FROM json_each(savers.for_json) WHERE value = ?)`).run(handle!, seq, me, handle!);
+      this.db.prepare("UPDATE items SET updated_at = ? WHERE seq = ?").run(this.iso(), seq);
+      this.reindex(seq);
+      return { id: input.id, handle: handle!, removed: true };
+    }));
+  }
+
+  /**
+   * Owner only: every handoff, newest first (at most `limit`, 2,000): a tag to a handle by someone else, or a save for
+   * a handle, with when the handle picked it up (its first pickup at or after the pass). A save that both tags and is
+   * for the same handle is one handoff.
+   */
+  handoffs(input: { actor: Actor; since?: string; itemId?: string; limit?: number }): StoreHandoff[] {
+    this.requireOwner(input.actor);
+    const where: string[] = [];
+    const params: SQLInputValue[] = [];
+    if (input.since) { where.push("h.at >= ?"); params.push(input.since); }
+    if (input.itemId) { where.push("h.item_id = ?"); params.push(String(input.itemId)); }
+    const limit = Math.min(Math.max(Math.trunc(input.limit ?? 2000), 1), 2000);
+    const rows = this.db.prepare(`SELECT * FROM (
+        SELECT 'tag' AS via, i.id AS item_id, g.by AS from_h, g.handle AS to_h, g.at, g.note FROM tags g JOIN items i ON i.seq = g.item_seq WHERE g.by <> g.handle
+        UNION ALL
+        SELECT 'save', i.id, s.by, f.value, s.at, s.note FROM savers s JOIN items i ON i.seq = s.item_seq, json_each(s.for_json) f WHERE s.for_json <> '[]' AND s.by <> f.value
+      ) h ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY h.at DESC, h.item_id DESC LIMIT ${limit}`).all(...params) as Row[];
+    const pickups = new Map<string, string[]>();
+    const ids = [...new Set(rows.map((r) => r.item_id as string))];
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      for (const p of this.db.prepare(`SELECT item_id, handle, at FROM handoff_pickups WHERE item_id IN (${part.map(() => "?").join(",")}) ORDER BY at`).all(...part) as Row[]) {
+        const k = `${p.item_id as string}|${p.handle as string}`;
+        let list = pickups.get(k);
+        if (!list) { list = []; pickups.set(k, list); }
+        list.push(p.at as string);
+      }
+    }
+    const out = new Map<string, StoreHandoff>();
+    for (const r of rows) {
+      const key = `${r.item_id as string}|${r.from_h as string}|${r.to_h as string}|${r.at as string}`;
+      const prior = out.get(key);
+      if (prior) { if (!prior.note && r.note) prior.note = r.note as string; continue; }
+      const pickedUpAt = pickups.get(`${r.item_id as string}|${r.to_h as string}`)?.find((at) => at >= (r.at as string));
+      out.set(key, {
+        itemId: r.item_id as string, from: r.from_h as string, to: r.to_h as string, at: r.at as string, via: r.via as "tag" | "save",
+        ...(r.note ? { note: r.note as string } : {}), ...(pickedUpAt ? { pickedUpAt } : {}),
+      });
+    }
+    return [...out.values()];
+  }
+
+  /** Owner only: every handle the shelf has seen at work: savers, taggers and tagged, saves' for lists, the janitor's
+   *  proposals and the live keys that curate. Citations are counted beside the store (citations.ts). */
+  handlesSeen(actor: Actor): string[] {
+    this.requireOwner(actor);
+    // Handles that act on the shelf: a live key's handle, a saver, a tagger, a proposer. A name that has only ever been
+    // tagged or saved "for" is a topic word an agent used (design, ui), not an agent, so it isn't on the team.
+    const rows = this.db.prepare(`SELECT by AS h FROM savers UNION SELECT by FROM tags UNION SELECT created_by FROM proposals
+      UNION SELECT handle FROM keys WHERE revoked_at IS NULL`).all() as Row[];
+    return rows.map((r) => r.h as string).filter((h) => HANDLE_PATTERN.test(h)).sort();
+  }
+
+  /** Owner only: distinct handles that created the newest proposals (up to `limit`, max 50). */
+  proposalCreators(actor: Actor, limit = 50): string[] {
+    this.requireOwner(actor);
+    const n = this.limit(limit, 50, 50);
+    const rows = this.db.prepare("SELECT DISTINCT created_by FROM (SELECT created_by FROM proposals ORDER BY version DESC LIMIT ?)").all(n) as Row[];
+    return rows.map((r) => r.created_by as string);
+  }
+
+  /** Owner only. Batched readableBy across many handles at once, sharing access and item/page scans. */
+  readableByMany(actor: Actor, byHandle: ReadonlyMap<string, readonly string[]>): Map<string, Set<string>> {
+    this.requireOwner(actor);
+    const out = new Map<string, Set<string>>();
+    if (byHandle.size === 0) return out;
+    const keysByHandle = new Map<string, Array<{ name: string; handle: string; scopes: string[] }>>();
+    for (const r of this.db.prepare("SELECT name, handle, scopes FROM keys WHERE revoked_at IS NULL").all() as Row[]) {
+      const h = r.handle as string;
+      let list = keysByHandle.get(h);
+      if (!list) { list = []; keysByHandle.set(h, list); }
+      list.push({ name: r.name as string, handle: h, scopes: (r.scopes as string).split(" ") });
+    }
+    const accessRows = this.db.prepare("SELECT principal FROM access WHERE scope = 'shelf'").all() as Row[];
+    const accessPrincipals = new Set(accessRows.map((r) => r.principal as string));
+    const accessRestricted = accessRows.length > 0;
+
+    type AccessPlan = { items: boolean; allPages: boolean; ownKeys: string[]; ids: string[] };
+    const plans = new Map<string, AccessPlan>();
+    const ownerItemIds = new Set<string>();
+    const nonOwnerItemIds = new Set<string>();
+    const allPageIds = new Set<string>();
+    const ownPageIds = new Set<string>();
+    const ownKeySet = new Set<string>();
+
+    for (const [handle, rawIds] of byHandle) {
+      out.set(handle, new Set());
+      const ids = [...new Set(rawIds)];
+      if (!ids.length) continue;
+      const liveKeys = keysByHandle.get(handle) ?? [];
+      let allRead = handle === this.ownerHandle;
+      const ownKeys: string[] = [];
+      if (!allRead) {
+        for (const k of liveKeys) {
+          const isOwnerKey = k.handle === this.ownerHandle && k.scopes.includes("shelf:owner");
+          const canRead = isOwnerKey || ((k.scopes.includes("shelf:read") || k.scopes.includes("shelf:write"))
+            && (!accessRestricted || accessPrincipals.has(`key:${k.name}`) || accessPrincipals.has(`handle:${k.handle}`)));
+          if (canRead) { allRead = true; break; }
+          if (k.scopes.includes("shelf:page")) ownKeys.push(k.name);
+        }
+      }
+      const items = allRead || (liveKeys.length === 0 && (!accessRestricted || accessPrincipals.has(`handle:${handle}`)));
+      const plan: AccessPlan = { items, allPages: allRead, ownKeys: allRead ? [] : ownKeys, ids };
+      plans.set(handle, plan);
+      if (plan.items) {
+        const target = handle === this.ownerHandle ? ownerItemIds : nonOwnerItemIds;
+        for (const id of ids) target.add(id);
+      }
+      if (plan.allPages) {
+        for (const id of ids) allPageIds.add(id);
+      } else if (plan.ownKeys.length) {
+        for (const id of ids) ownPageIds.add(id);
+        for (const k of plan.ownKeys) ownKeySet.add(k);
+      }
+    }
+
+    const ownerItemsFound = new Set<string>();
+    const nonOwnerItemsFound = new Set<string>();
+    const allPagesFound = new Set<string>();
+    const ownPagesFound = new Map<string, Set<string>>();
+
+    const queryIds = (ids: Set<string>, sqlPrefix: string, sqlSuffix: string, dest: Set<string>) => {
+      const arr = [...ids];
+      for (let i = 0; i < arr.length; i += 500) {
+        const part = arr.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`${sqlPrefix} IN (${marks})${sqlSuffix}`).all(...part) as Row[]) dest.add(r.id as string);
+      }
+    };
+    if (ownerItemIds.size) queryIds(ownerItemIds, "SELECT id FROM items i WHERE id", "", ownerItemsFound);
+    if (nonOwnerItemIds.size) queryIds(nonOwnerItemIds, "SELECT id FROM items i WHERE id", ` AND ${NON_OWNER_READ}`, nonOwnerItemsFound);
+    if (allPageIds.size) queryIds(allPageIds, "SELECT p.id FROM pages p WHERE p.id", " AND p.type = 'research'", allPagesFound);
+    if (ownPageIds.size && ownKeySet.size) {
+      const arr = [...ownPageIds];
+      const keys = [...ownKeySet];
+      const keyMarks = keys.map(() => "?").join(",");
+      for (let i = 0; i < arr.length; i += 500) {
+        const part = arr.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT p.id, p.key_name FROM pages p WHERE p.id IN (${marks}) AND p.type = 'research' AND p.key_name IN (${keyMarks})`).all(...part, ...keys) as Row[]) {
+          const k = r.key_name as string;
+          let set = ownPagesFound.get(k);
+          if (!set) { set = new Set(); ownPagesFound.set(k, set); }
+          set.add(r.id as string);
+        }
+      }
+    }
+
+    for (const [handle, plan] of plans) {
+      const set = out.get(handle)!;
+      const itemSource = handle === this.ownerHandle ? ownerItemsFound : nonOwnerItemsFound;
+      for (const id of plan.ids) {
+        if (plan.items && itemSource.has(id)) { set.add(id); continue; }
+        if (plan.allPages && allPagesFound.has(id)) { set.add(id); continue; }
+        if (plan.ownKeys.length && plan.ownKeys.some((k) => ownPagesFound.get(k)?.has(id))) set.add(id);
+      }
+    }
+    return out;
+  }
+
+  /** Owner only. The Agents view shows the research a handle can read, including explicit citations of studies
+   *  no longer on the shelf. A page-only key counts only its own pages. Reports never become agent discoveries. */
+  readableBy(actor: Actor, handle: string, ids: readonly string[]): Set<string> {
+    this.requireOwner(actor);
+    const out = new Set<string>();
+    if (!ids.length) return out;
+    const { items, pages } = this.handleAccess(handle);
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const list = part.map(() => "?").join(",");
+      if (items) {
+        const rule = handle === this.ownerHandle ? "" : ` AND ${NON_OWNER_READ}`;
+        for (const r of this.db.prepare(`SELECT id FROM items i WHERE id IN (${list})${rule}`).all(...part) as Row[]) out.add(r.id as string);
+      }
+      if (pages) {
+        for (const r of this.db.prepare(`SELECT p.id FROM pages p WHERE p.id IN (${list}) AND p.type = 'research' AND ${pages.sql}`)
+          .all(...part, ...pages.params) as Row[]) out.add(r.id as string);
+      }
+    }
+    return out;
+  }
+
+  /** Owner only. Count the full set of discoveries, with the same access and selection as the per-agent list. */
+  countReadableBy(actor: Actor, handle: string, filters: Filters): number {
+    this.requireOwner(actor);
+    const { items, pages } = this.handleAccess(handle);
+    let total = 0;
+    if (items) {
+      const f = this.readFilter(actor, filters);
+      const rule = handle === this.ownerHandle ? "" : ` AND ${NON_OWNER_READ}`;
+      total = Number(this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}${rule}`).get(...f.params)!.n);
+    }
+    const refs = pages && this.refFilter(actor, filters);
+    if (pages && refs) {
+      total += Number(this.db.prepare(`SELECT COUNT(*) AS n FROM pages p ${refs.join} WHERE ${refs.sql} AND ${pages.sql}`)
+        .get(...refs.params, ...pages.params)!.n);
+    }
+    return total;
+  }
+
+  /** A handle without live keys retains the historical item rule. Only live page readers can add study history. */
+  private handleAccess(handle: string): { items: boolean; pages: Where | null } {
+    const keys = (this.db.prepare("SELECT name FROM keys WHERE handle = ? AND revoked_at IS NULL").all(handle) as Row[])
+      .map((r) => this.actorFor(r.name as string)).filter((a): a is Actor => !!a);
+    if (handle === this.ownerHandle || keys.some((k) => this.pageRead(k) === "all")) {
+      return { items: true, pages: { sql: "1", params: [] } };
+    }
+    const own = keys.filter((k) => this.pageRead(k) === "own").map((k) => k.keyName);
+    const items = !keys.length && ((this.db.prepare("SELECT count(*) AS n FROM access WHERE scope = 'shelf'").get() as Row).n === 0
+      || !!this.db.prepare("SELECT 1 FROM access WHERE scope = 'shelf' AND principal = ?").get(`handle:${handle}`));
+    return { items, pages: own.length ? { sql: `p.key_name IN (${own.map(() => "?").join(",")})`, params: own } : null };
+  }
+
+  /** When pickups began to be recorded: migration 13's time. A pass before it was never tracked, so it isn't waiting. */
+  pickupsTrackedSince(): string {
+    const r = this.db.prepare("SELECT applied_at AS at FROM schema_migrations WHERE version = 13").get() as Row | undefined;
+    return (r?.at as string | undefined) ?? this.iso();
+  }
+
   /** Owner only: keep or toss up to 100 items. Keep works on tossed items too, so a toss is recoverable. */
   review(input: { actor: Actor; ids: string[]; action: "keep" | "toss" }): ShelfReviewResult {
     const { actor, ids, action } = input;
@@ -508,12 +908,110 @@ export class Shelf {
       if (this.db.prepare("SELECT 1 FROM pages WHERE id = ?").get(String(input.id))) {
         const w = this.pageFilter(input.actor, {});
         const row = this.db.prepare(`SELECT p.seq FROM pages p WHERE p.id = ? AND ${w.sql}`).get(String(input.id), ...w.params) as Row | undefined;
-        return row ? this.hydratePages([row.seq as number])[0] ?? null : null;
+        return row ? this.hydratePages([row.seq as number], input.actor)[0] ?? null : null;
       }
       if (!this.readsShelf(input.actor) && this.pageRead(input.actor) === "own") return null;
       const f = this.readFilter(input.actor, { state: ALL_STATES }, true);
       const row = this.db.prepare(`SELECT i.seq FROM items i WHERE i.id = ? AND ${f.sql}`).get(input.id, ...f.params) as Row | undefined;
       return row ? this.hydrateOne(row.seq as number, input.actor) : null;
+    });
+  }
+
+  private visibleRows(input: { actor: Actor; ids: readonly string[] }) {
+    const { actor } = input;
+    this.check(actor);
+    const canShelf = this.readsShelf(actor);
+    const pageLevel = this.pageRead(actor);
+    if (!canShelf && pageLevel === "none") throw new ShelfError("forbidden", "this key can't read the shelf");
+    const unique = [...new Set(input.ids.map(String))];
+    if (unique.length > 2000) throw new ShelfError("invalid", "ids: at most 2000");
+    const out = { ids: new Set<string>(), pages: [] as number[], items: [] as number[] };
+    if (unique.length === 0) return out;
+    if (pageLevel !== "none") {
+      const w = this.pageFilter(actor, {});
+      for (let i = 0; i < unique.length; i += 500) {
+        const part = unique.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT p.id, p.seq FROM pages p WHERE p.id IN (${marks}) AND ${w.sql}`).all(...part, ...w.params) as Row[]) {
+          out.ids.add(r.id as string);
+          out.pages.push(r.seq as number);
+        }
+      }
+    }
+    if (canShelf) {
+      const rest = out.ids.size ? unique.filter((id) => !out.ids.has(id)) : unique;
+      if (rest.length) {
+        const f = this.readFilter(actor, { state: ALL_STATES }, true);
+        for (let i = 0; i < rest.length; i += 500) {
+          const part = rest.slice(i, i + 500);
+          const marks = part.map(() => "?").join(",");
+          for (const r of this.db.prepare(`SELECT i.id, i.seq FROM items i WHERE i.id IN (${marks}) AND ${f.sql} AND EXISTS (SELECT 1 FROM savers s WHERE s.item_seq = i.seq)`).all(...part, ...f.params) as Row[]) {
+            out.ids.add(r.id as string);
+            out.items.push(r.seq as number);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  getMany(input: { actor: Actor; ids: readonly string[] }): Map<string, ShelfItem> {
+    return this.call("get.many", input.actor, null, () => {
+      const { pages, items } = this.visibleRows(input);
+      const records = [...this.hydratePages(pages, input.actor), ...this.hydrate(items, input.actor)];
+      return new Map(records.map(item => [item.id, item]));
+    });
+  }
+
+  visibleIdsFor(input: { actor: Actor; ids: readonly string[] }): Set<string> {
+    return this.call("ids.visible", input.actor, null, () => this.visibleRows(input).ids);
+  }
+
+  /** Which visible ids (up to 2,000) carry a done link picture or an attached image file. */
+  visualItemIds(input: { actor: Actor; ids: readonly string[] }): Set<string> {
+    return this.call("ids.visual", input.actor, null, () => {
+      const { actor } = input;
+      const f = this.readFilter(actor, { state: ALL_STATES }, true);
+      const unique = [...new Set(input.ids.map(String))];
+      if (unique.length > 2000) throw new ShelfError("invalid", "ids: at most 2000");
+      const out = new Set<string>();
+      for (let i = 0; i < unique.length; i += 500) {
+        const part = unique.slice(i, i + 500);
+        if (!part.length) continue;
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT p.item_id FROM item_pictures p JOIN item_files fl ON fl.id = p.file_id JOIN items i ON i.id = p.item_id
+          WHERE p.item_id IN (${marks}) AND p.state = 'done' AND i.kind = 'link' AND ${f.sql}`).all(...part, ...f.params) as Row[]) {
+          out.add(r.item_id as string);
+        }
+        for (const r of this.db.prepare(`SELECT DISTINCT fl.item_id FROM item_files fl JOIN items i ON i.id = fl.item_id
+          LEFT JOIN item_pictures p ON p.item_id = fl.item_id AND p.file_id = fl.id
+          WHERE fl.item_id IN (${marks}) AND p.file_id IS NULL AND (substr(fl.mime, 1, 6) = 'image/' OR EXISTS (SELECT 1 FROM clip_previews cp WHERE cp.file_id=fl.id AND cp.duration_ms IS NOT NULL)) AND ${f.sql}`).all(...part, ...f.params) as Row[]) {
+          out.add(r.item_id as string);
+        }
+      }
+      return out;
+    });
+  }
+
+  /** Counts per state (suggested, kept, tossed) matching optional filters, through the read filter. */
+  stateCounts(input: Omit<Filters, "state"> & { actor: Actor }): { suggested: number; kept: number; tossed: number } {
+    const { actor, ...filters } = input;
+    return this.call("counts", actor, null, () => {
+      const counts = { suggested: 0, kept: 0, tossed: 0 };
+      if (filters.kind === "page") {
+        const w = this.pageFilter(actor, filters);
+        counts.kept = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p WHERE ${w.sql}`).get(...w.params) as Row).n);
+        return counts;
+      }
+      const f = this.readFilter(actor, { ...filters, state: ALL_STATES });
+      for (const r of this.db.prepare(`SELECT i.state, COUNT(*) AS n FROM items i WHERE ${f.sql} GROUP BY i.state`).all(...f.params) as Row[]) {
+        counts[r.state as ItemState] = Number(r.n);
+      }
+      const ref = this.refFilter(actor, filters);
+      if (ref) {
+        counts.kept += Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p ${ref.join} WHERE ${ref.sql}`).get(...ref.params) as Row).n);
+      }
+      return counts;
     });
   }
 
@@ -523,19 +1021,16 @@ export class Shelf {
     return this.call("recent", actor, null, () => {
       if (filters.kind === "page") return this.recentPages(actor, filters, this.limit(limit, 20));
       const f = this.readFilter(actor, filters);
-      const n = this.limit(limit, 20);
-      const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}`).get(...f.params) as Row).n);
-      const seqs = (this.db.prepare(`SELECT i.seq FROM items i WHERE ${f.sql} ORDER BY i.created_at DESC, i.seq DESC LIMIT ?`).all(...f.params, n) as Row[]).map((r) => r.seq as number);
-      return { items: this.hydrate(seqs, actor), total };
+      return this.newestWithRefs(actor, f, this.refFilter(actor, filters), this.limit(limit, 20));
     });
   }
 
   /** Word (FTS5 bm25), meaning (cosine over stored vectors) or hybrid (reciprocal rank fusion, k = 60) search. */
-  async search(input: SearchInput & { actor: Actor }): Promise<SearchResult> {
+  async search(input: SearchInput & { actor: Actor }, scope: "everything" | "context" = "everything"): Promise<SearchResult> {
     const { actor, q, mode = "hybrid", limit, ...filters } = input;
     this.check(actor);
     let queryVec: Float32Array | undefined;
-    if (mode !== "word" && this.embedder && typeof q === "string" && q.trim()) {
+    if (filters.kind !== "page" && this.readsShelf(actor) && mode !== "word" && this.embedder && typeof q === "string" && q.trim()) {
       queryVec = (await this.embedder.embed([q]))[0];
     }
     return this.call("search", actor, null, () => {
@@ -543,26 +1038,41 @@ export class Shelf {
       if (!["hybrid", "word", "meaning"].includes(mode)) throw new ShelfError("invalid", "mode: hybrid, word or meaning");
       if (mode === "meaning" && !this.embedder) throw new ShelfError("no-embedder", "meaning search needs an embedder");
       const n = this.limit(limit, 10);
-      if (filters.kind === "page") return this.searchPages(actor, q, mode, filters, n);
+      if (filters.kind === "page" || (!filters.kind && this.pageRead(actor) === "own")) return this.searchPages(actor, q, mode, filters, n);
       const f = this.readFilter(actor, filters);
       const depth = 200;
       const word = mode === "meaning" ? [] : this.wordRanks(q, f, depth);
-      const meaning = mode === "word" || !queryVec ? [] : this.meaningRanks(queryVec, f, depth);
-      let ranked: Array<{ seq: number; score: number }>;
-      if (mode === "word") ranked = word;
+      const meaning: Ranked[] = mode === "word" || !queryVec ? [] : this.meaningRanks(queryVec, f, depth);
+      // Direct search includes all readable pages. Automatic context remains curated.
+      const rf = mode === "meaning" || filters.kind !== undefined ? null
+        : scope === "context" ? this.refFilter(actor, filters) : this.pageFilter(actor, filters, false, "search");
+      const refs = rf ? this.wordRanks(q, rf, depth).map(h => ({ ...h, page: true as const })) : [];
+      const words = this.mergeWordRanks(q, word, refs);
+      let ranked: Ranked[];
+      if (mode === "word") ranked = words;
       else if (mode === "meaning") ranked = meaning;
       else {
-        const fused = new Map<number, number>();
-        for (const list of [word, meaning]) list.forEach((h, i) => fused.set(h.seq, (fused.get(h.seq) ?? 0) + 1 / (RRF_K + i + 1)));
-        ranked = [...fused].map(([seq, score]) => ({ seq, score })).sort((a, b) => b.score - a.score || b.seq - a.seq);
+        const fused = new Map<string, Ranked>();
+        // Pages have no vectors. In mixed searches let a match on the whole clue compete
+        // with a partial match that also happens to have a vector.
+        for (const list of [words, meaning, words.filter((h) => h.allTerms)]) list.forEach((h, i) => {
+          const k = `${h.page ? "p" : "i"}${h.seq}`;
+          fused.set(k, { seq: h.seq, ...(h.page ? { page: true } : {}), score: (fused.get(k)?.score ?? 0) + 1 / (RRF_K + i + 1) });
+        });
+        ranked = [...fused.values()].sort((a, b) => b.score - a.score || Number(!!a.page) - Number(!!b.page) || b.seq - a.seq);
       }
       const top = ranked.slice(0, n);
-      const items = new Map(this.hydrate(top.map((h) => h.seq), actor).map((it) => [it.id, it]));
-      const ids = this.idsBySeq(top.map((h) => h.seq));
+      const itemTop = top.filter((h) => !h.page);
+      const items = new Map(this.hydrate(itemTop.map((h) => h.seq), actor).map((it) => [it.id, it]));
+      const ids = this.idsBySeq(itemTop.map((h) => h.seq));
+      const pageTop = top.filter((h) => h.page).map((h) => h.seq);
+      const pages = new Map(this.hydratePages(pageTop, actor).map((it, i) => [pageTop[i]!, it]));
       const snippets = new Map(word.map((w) => [w.seq, w.snippet]));
+      const pageSnippets = new Map(refs.map(h => [h.seq, h.snippet]));
       const hits: SearchHit[] = top.map((h) => {
-        const snippet = snippets.get(h.seq);
-        return { item: items.get(ids.get(h.seq)!)!, score: h.score, ...(snippet ? { snippet } : {}) };
+        const item = h.page ? pages.get(h.seq)! : items.get(ids.get(h.seq)!)!;
+        const snippet = (h.page ? pageSnippets : snippets).get(h.seq);
+        return { item, score: h.score, ...(snippet ? { snippet } : {}) };
       });
       return { mode, hits, total: ranked.length, ...(mode === "hybrid" && !this.embedder ? { meaningUnavailable: true as const } : {}) };
     });
@@ -586,28 +1096,21 @@ export class Shelf {
         throw new ShelfError("invalid", `title: 1 to ${PAGE_TITLE_MAX} characters on one line`);
       }
       if (typeof body !== "string" || !body.trim() || len(body) > PAGE_BODY_MAX) throw new ShelfError("invalid", `body: 1 to ${PAGE_BODY_MAX.toLocaleString("en-US")} characters`);
+      if (NUL_CHAR.test(body)) throw new ShelfError("invalid", "body: no NUL bytes");
       if (ticket !== undefined && (typeof ticket !== "string" || !TICKET_PATTERN.test(ticket))) throw new ShelfError("invalid", "ticket: a ticket key such as APP-289");
       const imgs = images ?? [];
       if (!Array.isArray(imgs) || imgs.length > PAGE_IMAGES_MAX) throw new ShelfError("invalid", `images: at most ${PAGE_IMAGES_MAX}`);
-      for (const u of imgs) {
-        let ok = typeof u === "string" && u.length <= 2048 && PAGE_IMAGE_PATTERN.test(u);
-        if (ok) {
-          try {
-            const url = new URL(u);
-            ok = url.protocol === "https:" && !url.username && !url.password;
-          } catch {
-            ok = false;
-          }
-        }
-        if (!ok) throw new ShelfError("invalid", "images: https URLs only");
+      for (const [i, url] of imgs.entries()) {
+        const err = pageMediaUrlError(url, "image", false);
+        if (err) throw new ShelfError("invalid", `images/${i}: ${err}`);
       }
       if (new Set(imgs).size !== imgs.length) throw new ShelfError("invalid", "images: a URL appears twice");
-      this.checkPageMedia(actor, imgs.map((url, i) => ({ url, block: `images/${i}` })), input.mediaBases);
+      this.checkPageMedia(actor, imgs.map((url, i) => ({ url, block: `images/${i}`, kind: "image" as const })), input.mediaBases);
       const { id, seq } = this.writePage(actor, {
         title, body, ticket, images: imgs, type: "report", answer: body.slice(0, 400), provider: "other", doc: null,
       }, input.id);
       setItem(id);
-      return this.hydratePages([seq])[0]!;
+      return this.hydratePages([seq], actor)[0]!;
     }));
   }
 
@@ -618,10 +1121,20 @@ export class Shelf {
       const error = pageDocError(input.page);
       if (error) throw new ShelfError("invalid", error);
       const page = input.page as WorkerPage;
-      const refs: MediaRef[] = page.type === "research"
-        ? (page.body.figures ?? []).map((f, i) => ({ url: f.image, block: `body/figures/${i}/image` }))
-        : page.type === "concept" && typeof page.body.figure.image === "string"
-          ? [{ url: page.body.figure.image, block: "body/figure/image" }] : page.type === "prototype" ? bundleMediaRefs(page.body.bundle) : [];
+      let refs: TypedMediaRef[] = [];
+      if (page.type === "research") {
+        refs = (page.body.figures ?? []).map((f, i) => ({ url: f.image, block: `body/figures/${i}/image`, kind: "image" }));
+      } else if (page.type === "concept") {
+        if (typeof page.body.figure.image === "string") refs = [{ url: page.body.figure.image, block: "body/figure/image", kind: "image" }];
+        else if (typeof page.body.figure.clip === "string") refs = [{ url: page.body.figure.clip, block: "body/figure/clip", kind: "clip" }];
+      } else if (page.type === "prototype") {
+        const tagged = bundleTagMediaRefs(page.body.bundle);
+        const seen = new Set(tagged.map((r) => r.url));
+        const extra: TypedMediaRef[] = bundleMediaRefs(page.body.bundle)
+          .filter((r) => !seen.has(r.url))
+          .map((r) => ({ ...r, kind: "any" }));
+        refs = [...tagged, ...extra];
+      }
       this.checkPageMedia(input.actor, refs, input.mediaBases);
       const doc = structuredClone(page);
       let bundle: string | undefined;
@@ -629,22 +1142,30 @@ export class Shelf {
         bundle = doc.body.bundle;
         Reflect.deleteProperty(doc.body, "bundle");
       }
+      // Only the saving key may finish a pending study. An ordinary republish never opts an older page in.
+      const repair = input.id !== undefined && page.type === "research" && this.db.prepare(
+        "SELECT 1 FROM intake_changes WHERE item_id=? AND key_name=? AND action='withheld' AND disturbed=0"
+      ).get(input.id, input.actor.keyName);
       const { id } = this.writePage(input.actor, {
         title: page.title, body: page.answer, ticket: page.ticket, images: pageImages(page).filter((u) => u !== "bundle-image"),
         type: page.type, answer: page.answer, provider: page.provider, doc: JSON.stringify(doc.body),
       }, input.id, bundle);
       setItem(id);
+      if ((input.id === undefined || repair) && page.type === "research") this.intakeResearch(input.actor, id, page);
       return this.getPage({ actor: input.actor, id })!;
     }));
   }
 
   /** Every successful upload (including a duplicate) counts, with the window surviving a restart. */
-  uploadMedia(input: { actor: Actor; bytes: Uint8Array; contentType?: string }): { id: string } {
+  async uploadMedia(input: { actor: Actor; bytes: Uint8Array; contentType?: string }): Promise<{ id: string }> {
+    if (!this.savesPages(input.actor)) throw new ShelfError("forbidden", "this key can't upload page figures (shelf:page)");
+    if (input.bytes.length > MEDIA_BYTES) throw new ShelfError("too-big", "image: at most 2 MB");
+    const bytes = Uint8Array.from(input.bytes);
+    const mime = imageMime(bytes);
+    if (!mime || !await decodesImage(bytes, mime)) throw new ShelfError("invalid", "image: supply a decodable PNG, JPEG, WebP or GIF");
+    input = { ...input, bytes };
     return this.tx(() => this.call("media.upload", input.actor, null, (setItem) => {
       if (!this.savesPages(input.actor)) throw new ShelfError("forbidden", "this key can't upload page figures (shelf:page)");
-      if (input.bytes.byteLength > MEDIA_BYTES) throw new ShelfError("too-big", "image: at most 2 MB");
-      const mime = imageMime(input.bytes);
-      if (!mime) throw new ShelfError("invalid", "image: PNG, JPEG, WebP or GIF bytes only");
       if (input.contentType !== undefined && input.contentType.split(";")[0]!.trim().toLowerCase() !== mime) {
         throw new ShelfError("invalid", "image: Content-Type disagrees with the bytes");
       }
@@ -668,12 +1189,44 @@ export class Shelf {
     return row && (row.key_name === input.actor.keyName || (input.ownerSession && this.isOwner(input.actor))) ? { mime: row.mime, bytes: row.bytes } : null;
   }
 
-  private checkPageMedia(actor: Actor, refs: MediaRef[], bases: readonly string[] = process.env.TABOR_PUBLIC_URL ? [process.env.TABOR_PUBLIC_URL] : []): void {
+  private checkPageMedia(actor: Actor, refs: Array<MediaRef & { kind?: TypedMediaRef["kind"] }>, bases: readonly string[] = process.env.TABOR_PUBLIC_URL ? [process.env.TABOR_PUBLIC_URL] : []): void {
     for (const ref of refs) {
-      const id = localMediaId(ref.url, bases);
-      if (id === null) continue;
-      const row = this.db.prepare("SELECT key_name FROM page_media WHERE id=?").get(id) as { key_name: string } | undefined;
-      if (!row || row.key_name !== actor.keyName) throw new ShelfError("invalid", `${ref.block}: shelf media must belong to the saving key`);
+      const kind = ref.kind ?? "any";
+      const effectiveBases = bases.length > 0 ? bases : ref.url.startsWith("/") ? ["https://shelf.invalid"] : [];
+      const id = localMediaId(ref.url, effectiveBases);
+      if (id !== null) {
+        const row = this.db.prepare("SELECT key_name, mime FROM page_media WHERE id=?").get(id) as { key_name: string; mime: string } | undefined;
+        if (!row || row.key_name !== actor.keyName) throw new ShelfError("invalid", `${ref.block}: shelf media must belong to the saving key`);
+        if (kind === "clip" && !VIDEO_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: expected a video clip (MP4, WebM or QuickTime), but shelf media is ${row.mime}`);
+        if (kind === "image" && !IMAGE_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: unsupported image media type (${row.mime})`);
+        if (kind === "any" && !IMAGE_MIMES.has(row.mime) && !VIDEO_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: unsupported media type (${row.mime})`);
+        continue;
+      }
+      const fileId = localMediaId(ref.url, effectiveBases, "f");
+      if (fileId !== null) {
+        const row = this.db.prepare("SELECT item_id, mime FROM item_files WHERE id=?").get(fileId) as { item_id: string; mime: string } | undefined;
+        let readable = false;
+        if (row && this.readsShelf(actor)) {
+          try {
+            const f = this.readFilter(actor, { state: ["suggested", "kept"] }, true);
+            readable = !!this.db.prepare(`SELECT 1 FROM items i WHERE i.id = ? AND ${f.sql}`).get(row.item_id, ...f.params);
+          } catch { readable = false; }
+        }
+        if (!row || !readable) throw new ShelfError("invalid", `${ref.block}: shelf file not found or not readable by this key`);
+        if (kind === "image") {
+          if (VIDEO_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: expected an image (PNG, JPEG, WebP or GIF), not a video (${row.mime})`);
+          if (!IMAGE_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: unsupported image attachment (${row.mime})`);
+        } else if (kind === "clip") {
+          if (IMAGE_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: expected a video clip (MP4, WebM or QuickTime), not an image (${row.mime})`);
+          if (!VIDEO_MIMES.has(row.mime)) throw new ShelfError("invalid", `${ref.block}: unsupported clip attachment (${row.mime})`);
+        } else if (!IMAGE_MIMES.has(row.mime) && !VIDEO_MIMES.has(row.mime)) {
+          throw new ShelfError("invalid", `${ref.block}: unsupported attachment (${row.mime})`);
+        }
+        continue;
+      }
+      if (isLocalNonMediaRoute(ref.url, effectiveBases)) {
+        throw new ShelfError("invalid", `${ref.block}: shelf page or API URL is not a media reference`);
+      }
     }
   }
 
@@ -684,6 +1237,12 @@ export class Shelf {
   }, existingId?: string, bundle?: string): { id: string; seq: number } {
     const at = this.iso();
     const id = existingId ?? ulid(this.now().getTime());
+    this.refuseDuplicatePage(actor, p, existingId);
+    if (!this.isOwner(actor)) {
+      const issue = p.type === "research" ? studyVoice(p.title, p.answer, JSON.parse(p.doc!))
+        : p.type === "report" ? proseVoice(p.title, p.body) : null;
+      if (issue) throw new ShelfError("invalid", issue);
+    }
     let seq: number;
     if (existingId !== undefined) {
       const old = this.db.prepare("SELECT seq, key_name FROM pages WHERE id = ?").get(id) as Row | undefined;
@@ -694,6 +1253,8 @@ export class Shelf {
         version=version+1, updated_at=? WHERE id=?`).run(p.title, p.body, p.ticket ?? null, JSON.stringify(p.images), p.type, p.answer, p.provider, p.doc, at, id);
       this.db.prepare("DELETE FROM pages_fts WHERE rowid=?").run(seq);
       this.db.prepare("DELETE FROM page_bundles WHERE page_id=?").run(id);
+      // A reference is research only: republished as another type, it leaves discovery (never comes back by itself).
+      if (p.type !== "research") this.db.prepare("DELETE FROM page_references WHERE page_id=?").run(id);
     } else {
       seq = Number(this.db.prepare(`INSERT INTO pages
         (id,title,body,ticket,images,by,key_name,visibility,created_at,type,answer,provider,doc,version,updated_at)
@@ -704,6 +1265,32 @@ export class Shelf {
     // Index typed content for explicit page search, never the executable bundle.
     this.db.prepare("INSERT INTO pages_fts (rowid,title,body,ticket) VALUES (?,?,?,?)").run(seq, p.title, p.doc ? `${p.answer}\n${p.doc}` : p.body, p.ticket ?? "");
     return { id, seq };
+  }
+
+  /**
+   * One library, no copies (APP-129): a research page or Markdown report exactly like one already saved is refused,
+   * whoever saved the first. Exactly like means the same type, the same title
+   * ignoring case and runs of whitespace, and the same text, typed document and images. Nothing else is guessed: any
+   * other difference is a distinct study and is saved. Candidates come from the type and their
+   * titles; only a title match reads its text. The conflict names the page only to a key that may read it.
+   */
+  private refuseDuplicatePage(actor: Actor, p: { title: string; body: string; ticket: string | undefined; images: string[]; type: PageRecord["type"]; answer: string; doc: string | null }, selfId?: string): void {
+    if (p.type !== "research" && p.type !== "report") return;
+    const title = sameName(p.title);
+    const images = JSON.stringify(p.images);
+    const candidates = (this.db.prepare("SELECT id, title FROM pages WHERE type = ? AND id <> ? ORDER BY seq").all(p.type, selfId ?? "") as Row[])
+      .filter((r) => sameName(r.title as string) === title);
+    for (const c of candidates) {
+      const r = this.db.prepare("SELECT id, by, key_name, body, answer, doc, images FROM pages WHERE id = ?").get(c.id as string) as Row;
+      const same = r.images === images && (p.type === "report" ? r.body === p.body : r.answer === p.answer && isDeepStrictEqual(JSON.parse(String(r.doc)), JSON.parse(p.doc!)));
+      if (!same) continue;
+      const own = r.key_name === actor.keyName;
+      if (own) throw new ShelfError("conflict", `page: this key already saved this exact page as ${r.id as string} (same title and content); republish it with that id to change it`);
+      if (this.pageRead(actor) === "all") {
+        throw new ShelfError("conflict", `page: an identical page is already saved as ${r.id as string} by ${r.by as string}; read it with shelf_get, cite it with shelf_cite, and leave an attributed addition with shelf_contribute`);
+      }
+      throw new ShelfError("conflict", "page: an identical page (same title and content) is already saved by another writer; nothing was saved. Ask the owner or a key that reads the shelf to add your words to it");
+    }
   }
 
   /** The store's common page filter protects metadata and bundle reads too. */
@@ -767,9 +1354,9 @@ export class Shelf {
 
   /**
    * The pages' read filter: a WHERE fragment over pages aliased `p`. A shelf:page key sees only the pages its own key
-   * saved. A page has no type, topic, source, audience, tags or boards, so those filters match none; its state is kept.
+   * saved. Shelf discovery joins the choice made by a writer. Explicit page reads still use the publication date.
    */
-  private pageFilter(actor: Actor, filters: Filters, summaries = false): Where {
+  private pageFilter(actor: Actor, filters: Filters, summaries = false, references: boolean | "search" = false): PageWhere {
     // shelf:pages:read (the Hive's server key, APP-291) reads every page's summary through the two summary routes only:
     // never a body, a bundle, an item, or a page through shelf_get.
     const read = summaries && this.pageRead(actor) === "none" && this.readsPageSummaries(actor) ? "all" : this.pageRead(actor);
@@ -791,62 +1378,191 @@ export class Shelf {
     }
     if (filters.savedBy !== undefined) add("p.by = ?", filters.savedBy);
     if (filters.notSavedBy !== undefined) add("p.by <> ?", filters.notSavedBy);
-    if (filters.type !== undefined || filters.topic !== undefined || filters.source !== undefined || filters.for !== undefined || filters.taggedTo !== undefined || filters.board !== undefined) add("0");
-    if (filters.since !== undefined) add("p.created_at >= ?", this.bound(filters.since, false));
-    if (filters.until !== undefined) add(/^\d{4}-\d{2}-\d{2}$/.test(filters.until) ? "p.created_at < ?" : "p.created_at <= ?", this.bound(filters.until, true));
-    return { sql: parts.join(" AND "), params };
+    if (filters.type !== undefined || filters.topic !== undefined || filters.source !== undefined || filters.for !== undefined || filters.taggedTo !== undefined) add("0");
+    // Only a chosen research reference is filed in a board; a page-only key learns no board, not even by its name.
+    if (filters.board !== undefined) {
+      if (read === "own") add("0");
+      else add(`EXISTS (SELECT 1 FROM board_pages bp WHERE bp.page_id = p.id AND bp.board_id = ?) AND ${REFERENCED}`, this.boardRow(actor, filters.board).id as string);
+    }
+    if (references === true) add("p.type = 'research'");
+    const at = references === "search" ? "coalesce(ref.at,p.created_at)" : references ? "ref.at" : "p.created_at";
+    if (filters.since !== undefined) add(`${at} >= ?`, this.bound(filters.since, false));
+    if (filters.until !== undefined) add(/^\d{4}-\d{2}-\d{2}$/.test(filters.until) ? `${at} < ?` : `${at} <= ?`, this.bound(filters.until, true));
+    return { sql: parts.join(" AND "), params, join: references ? `${references === "search" ? "LEFT " : ""}JOIN page_references ref ON ref.page_id = p.id` : "" };
   }
 
   private recentPages(actor: Actor, filters: Filters, n: number): { items: ShelfItem[]; total: number } {
     const w = this.pageFilter(actor, filters);
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p WHERE ${w.sql}`).get(...w.params) as Row).n);
     const seqs = (this.db.prepare(`SELECT p.seq FROM pages p WHERE ${w.sql} ORDER BY p.created_at DESC, p.seq DESC LIMIT ?`).all(...w.params, n) as Row[]).map((r) => r.seq as number);
-    return { items: this.hydratePages(seqs), total };
+    return { items: this.hydratePages(seqs, actor), total };
   }
 
   /** Pages by their words (title, body, ticket). They have no vectors: meaning finds none, and hybrid ranks by words. */
   private searchPages(actor: Actor, q: string, mode: SearchResult["mode"], filters: Filters, n: number): SearchResult {
     const w = this.pageFilter(actor, filters);
-    const tokens = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 32);
-    if (mode === "meaning" || tokens.length === 0) return { mode, hits: [], total: 0 };
-    const rows = this.db.prepare(`SELECT f.rowid AS seq, bm25(pages_fts) AS rank, snippet(pages_fts, -1, '[', ']', '…', 12) AS snip
-      FROM pages_fts f JOIN pages p ON p.seq = f.rowid WHERE pages_fts MATCH ? AND ${w.sql} ORDER BY rank LIMIT 200`)
-      .all(tokens.map((t) => `"${t}"`).join(" OR "), ...w.params) as Row[];
+    if (mode === "meaning") return { mode, hits: [], total: 0 };
+    const rows = this.wordRanks(q, w, 200);
     const top = rows.slice(0, n);
-    const items = new Map(this.hydratePages(top.map((r) => r.seq as number)).map((it, i) => [top[i]!.seq as number, it]));
+    const items = new Map(this.hydratePages(top.map((r) => r.seq), actor).map((it, i) => [top[i]!.seq, it]));
     const hits: SearchHit[] = top.map((r, i) => ({
-      item: items.get(r.seq as number)!,
-      score: mode === "hybrid" ? 1 / (RRF_K + i + 1) : -(r.rank as number),
-      ...(r.snip ? { snippet: r.snip as string } : {}),
+      item: items.get(r.seq)!,
+      score: mode === "hybrid" ? 1 / (RRF_K + i + 1) : r.score,
+      ...(r.snippet ? { snippet: r.snippet } : {}),
     }));
     return { mode, hits, total: rows.length };
   }
 
-  /** Contract items for page seqs, in the order given. */
-  private hydratePages(seqs: number[]): ShelfItem[] {
+  private listedBoards(viewer?: Actor) {
+    if (!viewer) return new Set<string>();
+    return new Set((this.db.prepare("SELECT board_id FROM board_access WHERE handle = ?").all(viewer.handle) as Row[]).map(r => r.board_id as string));
+  }
+
+  private addBoardRef(boards: Map<number, BoardRef[]>, seq: number, board: Row) {
+    const group = boards.get(seq) ?? [];
+    group.push({ id: board.id as string, name: board.name as string });
+    boards.set(seq, group);
+  }
+
+  /** Contract items for page seqs, in the order given. A chosen reference lists the current boards a shelf reader may see. */
+  private hydratePages(seqs: number[], viewer: Actor): ShelfItem[] {
     if (seqs.length === 0) return [];
-    const rows = new Map((this.db.prepare(`SELECT * FROM pages WHERE seq IN (${seqs.map(() => "?").join(",")})`).all(...seqs) as Row[]).map((r) => [r.seq as number, r]));
+    const rows = new Map<number, Row>();
+    const onShelf = this.readsShelf(viewer);
+    const boards = new Map<number, BoardRef[]>();
+    const owner = onShelf && this.isOwner(viewer);
+    const listed = this.listedBoards(onShelf && viewer && !owner ? viewer : undefined);
+    for (let i = 0; i < seqs.length; i += 500) {
+      const part = seqs.slice(i, i + 500);
+      const list = part.map(() => "?").join(",");
+      for (const r of this.db.prepare(`SELECT p.seq,p.id,p.title,p.body,p.ticket,p.images,p.by,p.created_at,p.updated_at,p.visibility,
+          ref.at AS ref_at,ref.by AS ref_by FROM pages p LEFT JOIN page_references ref ON ref.page_id=p.id
+          WHERE p.seq IN (${list})`).all(...part) as Row[]) {
+        rows.set(r.seq as number, r);
+      }
+      if (onShelf) {
+        for (const b of this.db.prepare(`SELECT p.seq AS page_seq, b.id, b.name, b.access_mode
+            FROM board_pages bp JOIN boards b ON b.id = bp.board_id JOIN pages p ON p.id = bp.page_id
+            WHERE b.archived_at IS NULL AND p.seq IN (${list}) AND ${REFERENCED} ORDER BY b.position`).all(...part) as Row[]) {
+          if (!owner && b.access_mode !== "open" && !listed.has(b.id as string)) continue;
+          this.addBoardRef(boards, b.page_seq as number, b);
+        }
+      }
+    }
     return seqs.flatMap((seq) => {
       const r = rows.get(seq);
       if (!r) return [];
-      const images = JSON.parse(r.images as string) as string[];
+      // Older typed pages can repeat an image with different captions. Only deduplicate the item's preview list.
+      const images = [...new Set((JSON.parse(r.images as string) as string[]).filter(isPagePreview))];
       const item: ShelfItem = {
         id: r.id as string,
         kind: "page",
         state: "kept",
-        title: r.title as string,
+        title: (r.title as string).replace(/[\u0000-\u001f\u007f]/g, " "),
         body: r.body as string,
         ...(r.ticket ? { ticket: r.ticket as string } : {}),
         ...(images.length ? { images } : {}),
         savers: [{ by: r.by as string, at: r.created_at as string, for: [] }],
+        ...(onShelf && r.ref_at ? { reference: { by: r.ref_by as string, at: r.ref_at as string } } : {}),
         visibility: r.visibility as Visibility,
         enrichment: { state: "none" },
         tags: [],
+        ...(boards.get(seq)?.length ? { boards: boards.get(seq)! } : {}),
         createdAt: r.created_at as string,
         updatedAt: (r.updated_at ?? r.created_at) as string,
       };
       return [item];
     });
+  }
+
+  // ---------------------------------------------------------------- page references (APP-119)
+
+  /**
+   * Chooses (or withdraws) a research page as a reference: a writer's deliberate pick, so shelf readers find it in recent,
+   * search, context and boards, and the janitor can file it. The page itself is never copied or changed. Idempotent; a key
+   * withdraws only its own pick unless it is the owner's. Withdrawing keeps its filings, which read only through the pick.
+   */
+  setPageReference(input: { actor: Actor; id: string; enabled: boolean }): { id: string; enabled: boolean; changed: boolean } {
+    const { actor } = input;
+    return this.call("page.reference", actor, String(input.id), () => this.tx(() => {
+      this.requireWrite(actor);
+      if (typeof input.enabled !== "boolean") throw new ShelfError("invalid", "enabled: true or false");
+      const w = this.pageFilter(actor, {});
+      const page = this.db.prepare(`SELECT p.id, p.type FROM pages p WHERE p.id = ? AND ${w.sql}`).get(String(input.id), ...w.params) as Row | undefined;
+      if (!page) throw new ShelfError("not-found", "no such page");
+      const id = page.id as string;
+      const ref = this.db.prepare("SELECT key_name FROM page_references WHERE page_id = ?").get(id) as Row | undefined;
+      if (input.enabled) {
+        if (page.type !== "research") throw new ShelfError("invalid", "only a research page can be a reference");
+        if (ref) return { id, enabled: true, changed: false };
+        this.db.prepare("INSERT INTO page_references (page_id, by, key_name, at) VALUES (?, ?, ?, ?)").run(id, actor.handle, actor.keyName, this.iso());
+        return { id, enabled: true, changed: true };
+      }
+      if (!ref) return { id, enabled: false, changed: false };
+      if (ref.key_name !== actor.keyName && !this.isOwner(actor)) throw new ShelfError("forbidden", "another key chose this reference; only it or the owner may withdraw it");
+      this.db.prepare("DELETE FROM page_references WHERE page_id = ?").run(id);
+      return { id, enabled: false, changed: true };
+    }));
+  }
+
+  /** Whether a page this key may read is a chosen reference now; false for any page it can't read. */
+  isPageReference(input: { actor: Actor; id: string }): boolean {
+    const w = this.pageFilter(input.actor, {});
+    return !!this.db.prepare(`SELECT 1 FROM pages p WHERE p.id = ? AND ${w.sql} AND ${REFERENCED}`).get(String(input.id), ...w.params);
+  }
+
+  /** Ordinary discovery's page side: chosen references for a key that reads the shelf, unless a link or idea kind is asked. */
+  private refFilter(actor: Actor, filters: Filters): PageWhere | null {
+    if (!this.readsShelf(actor) || filters.kind !== undefined) return null;
+    return this.pageFilter(actor, filters, false, true);
+  }
+
+  /** Items and chosen references newest first, up to n; an item wins a tie, so the items' own order never changes. */
+  private mergeNewest(its: Row[], pgs: Row[], n: number): Ranked[] {
+    const order: Ranked[] = [];
+    for (let a = 0, b = 0; order.length < n && (a < its.length || b < pgs.length);) {
+      if (b < pgs.length && (a >= its.length || (pgs[b]!.created_at as string) > (its[a]!.created_at as string))) order.push({ seq: pgs[b++]!.seq as number, score: 0, page: true });
+      else order.push({ seq: its[a++]!.seq as number, score: 0 });
+    }
+    return order;
+  }
+
+  private newestWithRefs(actor: Actor, f: Where, r: PageWhere | null, n: number): { items: ShelfItem[]; total: number } {
+    let total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}`).get(...f.params) as Row).n);
+    const its = this.db.prepare(`SELECT i.seq, i.created_at FROM items i WHERE ${f.sql} ORDER BY i.created_at DESC, i.seq DESC LIMIT ?`).all(...f.params, n) as Row[];
+    let pgs: Row[] = [];
+    if (r) {
+      total += Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p ${r.join} WHERE ${r.sql}`).get(...r.params) as Row).n);
+      pgs = this.db.prepare(`SELECT p.seq, ref.at AS created_at FROM pages p ${r.join} WHERE ${r.sql} ORDER BY ref.at DESC, p.seq DESC LIMIT ?`).all(...r.params, n) as Row[];
+    }
+    const order = this.mergeNewest(its, pgs, n);
+    return { items: this.hydrateRanked(actor, order), total };
+  }
+
+  /** Contract items for ranked hits, items and pages together, in the order given. */
+  private hydrateRanked(actor: Actor, order: Ranked[]): ShelfItem[] {
+    const itemSeqs = order.filter((h) => !h.page).map((h) => h.seq);
+    const pageSeqs = order.filter((h) => h.page).map((h) => h.seq);
+    const ids = this.idsBySeq(itemSeqs);
+    const byId = new Map(this.hydrate(itemSeqs, actor).map((it) => [it.id, it]));
+    const pages = new Map(this.hydratePages(pageSeqs, actor).map((it, i) => [pageSeqs[i]!, it]));
+    return order.flatMap((h) => {
+      const it = h.page ? pages.get(h.seq) : byId.get(ids.get(h.seq)!);
+      return it ? [it] : [];
+    });
+  }
+
+  /** Items and chosen references by id, in the order given (ids the caller already checked are visible). */
+  private hydrateIds(actor: Actor, ids: readonly string[]): ShelfItem[] {
+    if (!ids.length) return [];
+    const seqs = new Map<string, Ranked>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const list = part.map(() => "?").join(",");
+      for (const r of this.db.prepare(`SELECT seq, id FROM items WHERE id IN (${list})`).all(...part) as Row[]) seqs.set(r.id as string, { seq: r.seq as number, score: 0 });
+      for (const r of this.db.prepare(`SELECT seq, id FROM pages WHERE id IN (${list})`).all(...part) as Row[]) seqs.set(r.id as string, { seq: r.seq as number, score: 0, page: true });
+    }
+    return this.hydrateRanked(actor, ids.flatMap((id) => seqs.get(id) ?? []));
   }
 
   // ---------------------------------------------------------------- boards and the janitor (spec part 10)
@@ -867,8 +1583,9 @@ export class Shelf {
       for (const [i, b] of boards.entries()) {
         if (!b || typeof b !== "object") throw new ShelfError("invalid", `boards[${i}]`);
         this.boardName(b.name, `boards[${i}].name`);
-        if (names.has(b.name.toLowerCase())) throw new ShelfError("invalid", `boards[${i}].name: two boards share a name`);
-        names.add(b.name.toLowerCase());
+        // Two names that differ only in case or whitespace are the same board (APP-129).
+        if (names.has(sameName(b.name))) throw new ShelfError("invalid", `boards[${i}].name: two boards share a name (case and spaces don't count)`);
+        names.add(sameName(b.name));
         this.intention(b.intention, `boards[${i}].intention`);
         if (!Array.isArray(b.itemIds) || !b.itemIds.every((id) => typeof id === "string" && ULID_PATTERN.test(id))) throw new ShelfError("invalid", `boards[${i}].itemIds: item ids`);
         if (new Set(b.itemIds).size !== b.itemIds.length) throw new ShelfError("invalid", `boards[${i}].itemIds: an id appears twice`);
@@ -941,6 +1658,9 @@ export class Shelf {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       const insItem = this.db.prepare("INSERT INTO board_items (board_id, item_seq, filed_by, filed_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
       const seqOf = this.db.prepare("SELECT seq FROM items WHERE id = ?");
+      // A page is filed only while it is still a chosen reference; one withdrawn since the proposal counts as missing.
+      const refOf = this.db.prepare(`SELECT p.id FROM pages p WHERE p.id = ? AND ${REFERENCED}`);
+      const insPage = this.db.prepare("INSERT INTO board_pages (board_id, page_id, filed_by, filed_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
       let missingItems = 0;
       const made: string[] = [];
       for (const r of rows) {
@@ -950,11 +1670,9 @@ export class Shelf {
         for (const h of access.handles) this.db.prepare("INSERT INTO board_access (board_id, handle) VALUES (?, ?)").run(boardId, h);
         for (const itemId of JSON.parse(r.item_ids as string) as string[]) {
           const item = seqOf.get(itemId) as Row | undefined;
-          if (!item) {
-            missingItems++;
-            continue;
-          }
-          insItem.run(boardId, item.seq as number, p.created_by as string, at);
+          if (item) insItem.run(boardId, item.seq as number, p.created_by as string, at);
+          else if (refOf.get(itemId)) insPage.run(boardId, itemId, p.created_by as string, at);
+          else missingItems++;
         }
         made.push(boardId);
         this.boardEvent("create", actor, { proposalId: p.id as string, boardId });
@@ -962,7 +1680,7 @@ export class Shelf {
       this.db.prepare("UPDATE proposals SET state = 'approved', decided_by = ?, decided_at = ?, generation = ? WHERE seq = ?").run(actor.handle, at, generation, p.seq as number);
       this.boardEvent("approve", actor, { proposalId: p.id as string });
       this.supersedePending(actor, p.seq as number, at);
-      const boards = made.map((id) => this.boardOut(actor, this.db.prepare("SELECT * FROM boards WHERE id = ?").get(id) as Row));
+      const boards = this.boardsOut(actor, made.map((id) => this.db.prepare("SELECT * FROM boards WHERE id = ?").get(id) as Row));
       return { proposal: this.proposalOut(actor, p.seq as number), boards, archived: old.length, missingItems };
     }));
   }
@@ -996,20 +1714,219 @@ export class Shelf {
       this.readFilter(actor, {});
       const archived = input.includeArchived === true && this.isOwner(actor);
       const rows = this.db.prepare(`SELECT * FROM boards ${archived ? "" : "WHERE archived_at IS NULL"} ORDER BY archived_at IS NOT NULL, generation DESC, position`).all() as Row[];
-      return rows.filter((r) => this.boardVisible(actor, r)).map((r) => this.boardOut(actor, r));
+      return this.boardsOut(actor, this.visibleBoards(actor, rows));
     });
   }
 
-  /** One board and its items, newest first, through the read filter. */
+  /** One board and its items, newest first, through the read filter (at most 50). */
   boardItems(input: { actor: Actor; board: string; state?: readonly ItemState[]; limit?: number }): { board: ShelfBoard; items: ShelfItem[]; total: number } {
     const { actor } = input;
-    return this.call("board.items", actor, null, () => {
-      const row = this.boardRow(actor, input.board);
-      const f = this.readFilter(actor, { ...(input.state ? { state: input.state } : {}), board: row.id as string });
-      const n = this.limit(input.limit, 20);
-      const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}`).get(...f.params) as Row).n);
-      const seqs = (this.db.prepare(`SELECT i.seq FROM items i WHERE ${f.sql} ORDER BY i.created_at DESC, i.seq DESC LIMIT ?`).all(...f.params, n) as Row[]).map((r) => r.seq as number);
-      return { board: this.boardOut(actor, row), items: this.hydrate(seqs, actor), total };
+    return this.call("board.items", actor, null, () => this.readBoardItems(actor, input.board, input.state, this.limit(input.limit, 20, 50)));
+  }
+
+  /** One board's wall for the library page: newest items and chosen references in one bounded batched call (up to 200). */
+  boardWall(input: { actor: Actor; board: string; state?: readonly ItemState[]; limit?: number }): { board: ShelfBoard; items: ShelfItem[]; total: number } {
+    const { actor } = input;
+    return this.call("board.items", actor, null, () => this.readBoardItems(actor, input.board, input.state, this.limit(input.limit, 200, 200)));
+  }
+
+  /** Current boards with item counts, suggested counts, top topics and cover items in bounded batched queries. */
+  boardSummaries(input: { actor: Actor; sampleLimit?: number; coverLimit?: number }): Array<{ board: ShelfBoard; newCount: number; covers: ShelfItem[]; topics: string[] }> {
+    const { actor } = input;
+    return this.call("boards.summaries", actor, null, () => {
+      const sampleLimit = this.limit(input.sampleLimit, 24, 50);
+      const coverLimit = this.limit(input.coverLimit, 3, 10);
+      const f = this.readFilter(actor, {});
+      const rows = this.visibleBoards(actor, this.db.prepare("SELECT * FROM boards WHERE archived_at IS NULL ORDER BY generation DESC, position").all() as Row[]);
+      if (!rows.length) return [];
+      const boardIds = rows.map((r) => r.id as string);
+      const readsShelf = this.readsShelf(actor);
+
+      const totalByBoard = new Map<string, number>();
+      const newByBoard = new Map<string, number>();
+      const handlesByBoard = this.boardAccess(rows);
+      const itemsByBoard = new Map<string, Array<{ seq: number; id: string; kind: string; topics: string | null; createdAt: string }>>();
+      const pagesByBoard = new Map<string, Array<{ seq: number; createdAt: string }>>();
+
+      for (let i = 0; i < boardIds.length; i += 500) {
+        const part = boardIds.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT bi.board_id, COUNT(*) AS total_n, SUM(CASE WHEN i.state = 'suggested' THEN 1 ELSE 0 END) AS new_n
+            FROM board_items bi JOIN items i ON i.seq = bi.item_seq
+            WHERE bi.board_id IN (${marks}) AND ${f.sql}
+            GROUP BY bi.board_id`).all(...part, ...f.params) as Row[]) {
+          totalByBoard.set(r.board_id as string, Number(r.total_n));
+          newByBoard.set(r.board_id as string, Number(r.new_n ?? 0));
+        }
+        for (const r of this.db.prepare(`SELECT board_id, seq, id, kind, cls_topics, created_at FROM (
+              SELECT bi.board_id, i.seq, i.id, i.kind, i.cls_topics, i.created_at,
+                     ROW_NUMBER() OVER (PARTITION BY bi.board_id ORDER BY i.created_at DESC, i.seq DESC) AS rn
+              FROM board_items bi JOIN items i ON i.seq = bi.item_seq
+              WHERE bi.board_id IN (${marks}) AND ${f.sql}
+            ) WHERE rn <= ? ORDER BY board_id, rn`).all(...part, ...f.params, sampleLimit) as Row[]) {
+          const bid = r.board_id as string;
+          let arr = itemsByBoard.get(bid);
+          if (!arr) { arr = []; itemsByBoard.set(bid, arr); }
+          arr.push({ seq: r.seq as number, id: r.id as string, kind: r.kind as string, topics: (r.cls_topics as string | null) ?? null, createdAt: r.created_at as string });
+        }
+        if (readsShelf) {
+          for (const r of this.db.prepare(`SELECT bp.board_id, COUNT(*) AS n
+              FROM board_pages bp JOIN pages p ON p.id = bp.page_id
+              WHERE bp.board_id IN (${marks}) AND ${REFERENCED}
+              GROUP BY bp.board_id`).all(...part) as Row[]) {
+            totalByBoard.set(r.board_id as string, (totalByBoard.get(r.board_id as string) ?? 0) + Number(r.n));
+          }
+          for (const r of this.db.prepare(`SELECT board_id, seq, created_at FROM (
+                SELECT bp.board_id, p.seq, ref.at AS created_at,
+                       ROW_NUMBER() OVER (PARTITION BY bp.board_id ORDER BY ref.at DESC, p.seq DESC) AS rn
+                FROM board_pages bp JOIN pages p ON p.id = bp.page_id JOIN page_references ref ON ref.page_id = p.id
+                WHERE bp.board_id IN (${marks}) AND p.type = 'research'
+              ) WHERE rn <= ? ORDER BY board_id, rn`).all(...part, sampleLimit) as Row[]) {
+            const bid = r.board_id as string;
+            let arr = pagesByBoard.get(bid);
+            if (!arr) { arr = []; pagesByBoard.set(bid, arr); }
+            arr.push({ seq: r.seq as number, createdAt: r.created_at as string });
+          }
+        }
+      }
+      type Entry = { page: false; seq: number; id: string; kind: string; topics: string | null } | { page: true; seq: number };
+      const samples = new Map<string, Entry[]>();
+      const sampleItemIds = new Set<string>();
+      const sampleLinkIds = new Set<string>();
+      for (const bid of boardIds) {
+        const its = itemsByBoard.get(bid) ?? [];
+        const pgs = pagesByBoard.get(bid) ?? [];
+        const merged: Entry[] = [];
+        for (let a = 0, b = 0; merged.length < sampleLimit && (a < its.length || b < pgs.length);) {
+          if (b < pgs.length && (a >= its.length || pgs[b]!.createdAt > its[a]!.createdAt)) {
+            merged.push({ page: true, seq: pgs[b++]!.seq });
+          } else {
+            const it = its[a++]!;
+            merged.push({ page: false, seq: it.seq, id: it.id, kind: it.kind, topics: it.topics });
+            sampleItemIds.add(it.id);
+            if (it.kind === "link") sampleLinkIds.add(it.id);
+          }
+        }
+        samples.set(bid, merged);
+      }
+
+      const visualIds = new Set<string>();
+      const linkArr = [...sampleLinkIds];
+      for (let i = 0; i < linkArr.length; i += 500) {
+        const part = linkArr.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT p.item_id FROM item_pictures p JOIN item_files fl ON fl.id = p.file_id
+            WHERE p.item_id IN (${marks}) AND p.state = 'done'`).all(...part) as Row[]) visualIds.add(r.item_id as string);
+      }
+      const itemArr = [...sampleItemIds];
+      for (let i = 0; i < itemArr.length; i += 500) {
+        const part = itemArr.slice(i, i + 500);
+        const marks = part.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT DISTINCT fl.item_id FROM item_files fl
+            LEFT JOIN item_pictures p ON p.item_id = fl.item_id AND p.file_id = fl.id
+            WHERE fl.item_id IN (${marks}) AND p.file_id IS NULL AND (substr(fl.mime, 1, 6) = 'image/' OR EXISTS (SELECT 1 FROM clip_previews cp WHERE cp.file_id=fl.id AND cp.duration_ms IS NOT NULL))`).all(...part) as Row[]) visualIds.add(r.item_id as string);
+      }
+
+      const coverPicks = new Map<string, Entry[]>();
+      const coverItemSeqs = new Set<number>();
+      const coverPageSeqs = new Set<number>();
+      for (const bid of boardIds) {
+        const entries = samples.get(bid) ?? [];
+        const isVis = (e: Entry) => !e.page && visualIds.has(e.id);
+        const picked = [...entries.filter(isVis), ...entries.filter((e) => !isVis(e))].slice(0, coverLimit);
+        coverPicks.set(bid, picked);
+        for (const e of picked) {
+          if (e.page) coverPageSeqs.add(e.seq);
+          else coverItemSeqs.add(e.seq);
+        }
+      }
+
+      const itemSeqList = [...coverItemSeqs];
+      const pageSeqList = [...coverPageSeqs];
+      const hydratedItems = new Map<number, ShelfItem>();
+      if (itemSeqList.length) {
+        const idMap = this.idsBySeq(itemSeqList);
+        const byId = new Map(this.hydrate(itemSeqList, actor).map((it) => [it.id, it]));
+        for (const seq of itemSeqList) {
+          const it = byId.get(idMap.get(seq)!);
+          if (it) hydratedItems.set(seq, it);
+        }
+      }
+      const hydratedPages = new Map<number, ShelfItem>();
+      if (pageSeqList.length) {
+        this.hydratePages(pageSeqList, actor).forEach((it, idx) => hydratedPages.set(pageSeqList[idx]!, it));
+      }
+
+      return rows.map((row) => {
+        const bid = row.id as string;
+        const board = this.boardOutWithCount(row, totalByBoard.get(bid) ?? 0, handlesByBoard.get(bid) ?? []);
+        const topicCounts = new Map<string, number>();
+        for (const e of samples.get(bid) ?? []) {
+          if (e.page || !e.topics) continue;
+          for (const t of JSON.parse(e.topics) as string[]) topicCounts.set(t, (topicCounts.get(t) ?? 0) + 1);
+        }
+        const topics = [...topicCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([t]) => t);
+        const covers = (coverPicks.get(bid) ?? [])
+          .map((e) => (e.page ? hydratedPages.get(e.seq) : hydratedItems.get(e.seq)))
+          .filter((it): it is ShelfItem => !!it);
+        return { board, newCount: newByBoard.get(bid) ?? 0, covers, topics };
+      });
+    });
+  }
+
+  /** Visible item and chosen-reference ids for a set of boards (up to limitPerBoard each, max 200), without hydrating. */
+  boardItemIds(input: { actor: Actor; boardIds: readonly string[]; state?: readonly ItemState[]; limitPerBoard?: number }): Map<string, Set<string>> {
+    const { actor } = input;
+    return this.call("boards.item-ids", actor, null, () => {
+      const limitPerBoard = this.limit(input.limitPerBoard, 200, 200);
+      const states = input.state ?? DEFAULT_STATES;
+      const f = this.readFilter(actor, { state: states });
+      const uniqueIds = [...new Set(input.boardIds.map(String))];
+      if (uniqueIds.length > 50) throw new ShelfError("invalid", "boardIds: at most 50");
+      const out = new Map<string, Set<string>>();
+      if (!uniqueIds.length) return out;
+      const marks = uniqueIds.map(() => "?").join(",");
+      const rows = this.visibleBoards(actor, this.db.prepare(`SELECT * FROM boards WHERE id IN (${marks})`).all(...uniqueIds) as Row[]);
+      const visibleIds = rows.map((r) => r.id as string);
+      for (const bid of visibleIds) out.set(bid, new Set());
+      if (!visibleIds.length) return out;
+      const vMarks = visibleIds.map(() => "?").join(",");
+      const itemsByBoard = new Map<string, Array<{ id: string; createdAt: string }>>();
+      for (const r of this.db.prepare(`SELECT board_id, id, created_at FROM (
+            SELECT bi.board_id, i.id, i.created_at,
+                   ROW_NUMBER() OVER (PARTITION BY bi.board_id ORDER BY i.created_at DESC, i.seq DESC) AS rn
+            FROM board_items bi JOIN items i ON i.seq = bi.item_seq
+            WHERE bi.board_id IN (${vMarks}) AND ${f.sql}
+          ) WHERE rn <= ? ORDER BY board_id, rn`).all(...visibleIds, ...f.params, limitPerBoard) as Row[]) {
+        const bid = r.board_id as string;
+        let arr = itemsByBoard.get(bid);
+        if (!arr) { arr = []; itemsByBoard.set(bid, arr); }
+        arr.push({ id: r.id as string, createdAt: r.created_at as string });
+      }
+      const pagesByBoard = new Map<string, Array<{ id: string; createdAt: string }>>();
+      if (this.readsShelf(actor) && states.includes("kept")) {
+        for (const r of this.db.prepare(`SELECT board_id, id, created_at FROM (
+              SELECT bp.board_id, p.id, ref.at AS created_at,
+                     ROW_NUMBER() OVER (PARTITION BY bp.board_id ORDER BY ref.at DESC, p.seq DESC) AS rn
+              FROM board_pages bp JOIN pages p ON p.id = bp.page_id JOIN page_references ref ON ref.page_id = p.id
+              WHERE bp.board_id IN (${vMarks}) AND p.type = 'research'
+            ) WHERE rn <= ? ORDER BY board_id, rn`).all(...visibleIds, limitPerBoard) as Row[]) {
+          const bid = r.board_id as string;
+          let arr = pagesByBoard.get(bid);
+          if (!arr) { arr = []; pagesByBoard.set(bid, arr); }
+          arr.push({ id: r.id as string, createdAt: r.created_at as string });
+        }
+      }
+      for (const bid of visibleIds) {
+        const its = itemsByBoard.get(bid) ?? [];
+        const pgs = pagesByBoard.get(bid) ?? [];
+        const set = out.get(bid)!;
+        for (let a = 0, b = 0; set.size < limitPerBoard && (a < its.length || b < pgs.length);) {
+          if (b < pgs.length && (a >= its.length || pgs[b]!.createdAt > its[a]!.createdAt)) set.add(pgs[b++]!.id);
+          else set.add(its[a++]!.id);
+        }
+      }
+      return out;
     });
   }
 
@@ -1047,11 +1964,7 @@ export class Shelf {
       return rows.map((r) => {
         const ids = JSON.parse(r.item_ids as string) as string[];
         const visible = this.visibleIds(actor, ids, DEFAULT_STATES);
-        const pick = ids.filter((id) => visible.has(id)).slice(0, per);
-        if (!pick.length) return [];
-        const bySeq = this.db.prepare(`SELECT seq, id FROM items WHERE id IN (${pick.map(() => "?").join(",")})`).all(...pick) as Row[];
-        const seqOf = new Map(bySeq.map((x) => [x.id as string, x.seq as number]));
-        return this.hydrate(pick.map((id) => seqOf.get(id)!).filter((x) => x !== undefined), actor);
+        return this.hydrateIds(actor, ids.filter((id) => visible.has(id)).slice(0, per));
       });
     });
   }
@@ -1280,6 +2193,7 @@ export class Shelf {
       if (patch.model !== undefined && (patch.model.length < 1 || patch.model.length > 100)) throw new ShelfError("invalid", "model");
       if (patch.state === "failed" && !(patch.error && ERROR_CODE_PATTERN.test(patch.error))) throw new ShelfError("invalid", "a failure needs a reason code");
       if (patch.state !== "failed" && patch.error !== undefined) throw new ShelfError("invalid", "only a failure carries an error");
+      if (patch.image !== undefined && patch.state !== "done") throw new ShelfError("invalid", "image: only a done link carries one");
       if (patch.state === "done" && patch.model !== "metadata" && !(patch.description ?? row.description)) throw new ShelfError("invalid", "done needs a description");
       if (patch.state === "done" && !(patch.classifiers ?? row.cls_type)) throw new ShelfError("invalid", "done needs classifiers");
       const c = patch.classifiers;
@@ -1301,6 +2215,11 @@ export class Shelf {
         c?.type ?? null, c ? JSON.stringify(c.topics) : null, c ? c.source.toLowerCase() : null, c?.why ?? null,
         this.iso(), row.seq as number,
       );
+      // A picture URL we won't fetch is left out; refusing the write would have the link described again every pass.
+      if (isPictureUrl(patch.image)) {
+        this.db.prepare(`INSERT INTO item_pictures (item_id, state, source_url, at) SELECT id, 'pending', ?, ? FROM items
+          WHERE seq = ? AND kind = 'link' ON CONFLICT (item_id) DO NOTHING`).run(patch.image, this.iso(), row.seq as number);
+      }
       this.reindex(row.seq as number);
       this.audit("enrich", SYSTEM, id);
       return this.hydrateOne(row.seq as number, null);
@@ -1317,6 +2236,106 @@ export class Shelf {
       .run(seq, model, vec.length, toBlob(vec));
     this.vectorsFor(model).set(seq, new Float32Array(vec));
     this.audit("vector", SYSTEM, id);
+  }
+
+  // ---------------------------------------------------------------- auto intake (APP-139, spec part 19)
+
+  /** The newest 100 automatic intake changes, newest first. Owner only. Whether each can still be undone is read now. */
+  intakeChanges(actor: Actor): IntakeChange[] {
+    return this.call("intake.changes", actor, null, () => {
+      this.requireOwner(actor);
+      const rows = this.db.prepare("SELECT * FROM intake_changes WHERE action <> 'withheld' OR disturbed=0 ORDER BY seq DESC LIMIT ?").all(INTAKE_LIST_MAX) as Row[];
+      return rows.map((r) => ({
+        id: r.id as string,
+        itemId: r.item_id as string,
+        kind: r.kind as IntakeChange["kind"],
+        title: this.intakeTitle(r),
+        by: r.by as string,
+        at: r.at as string,
+        canUndo: this.intakeUndoable(r),
+        undone: r.undone_at !== null,
+        ...(r.action === "withheld" ? { needsEvidence: true } : {}),
+      }));
+    });
+  }
+
+  /**
+   * Undoes one automatic change: a kept link or idea goes back to suggested, a referenced study is withdrawn (its page,
+   * citations and filings stay). Owner only. Idempotent, and changes nothing once anything else touched what it wrote.
+   * The record stays, stamped undone.
+   */
+  undoIntake(actor: Actor, id: string): { changed: boolean } {
+    return this.call("intake.undo", actor, null, (setItem) => this.tx(() => {
+      this.requireOwner(actor);
+      if (typeof id !== "string" || !ULID_PATTERN.test(id)) throw new ShelfError("invalid", "id: an intake change id");
+      const r = this.db.prepare("SELECT * FROM intake_changes WHERE id = ?").get(id) as Row | undefined;
+      if (!r) throw new ShelfError("not-found", "no such intake change");
+      setItem(r.item_id as string);
+      if (!this.intakeUndoable(r)) return { changed: false };
+      const at = this.iso();
+      // Stamp first: the triggers mark only records not yet undone, so this undo's own write disturbs nothing.
+      this.db.prepare("UPDATE intake_changes SET undone_at = ?, undone_by = ? WHERE seq = ?").run(at, actor.handle, r.seq as number);
+      if (r.action === "keep") this.db.prepare("UPDATE items SET state = 'suggested', updated_at = ? WHERE id = ? AND state = 'kept'").run(at, r.item_id as string);
+      else this.db.prepare("DELETE FROM page_references WHERE page_id = ?").run(r.item_id as string);
+      return { changed: true };
+    }));
+  }
+
+  /** Whether the shelf takes this key's new work automatically: on, a writer that isn't the owner, an open shelf. */
+  private intakeFor(actor: Actor): boolean {
+    if (!this.autoIntake || this.isOwner(actor) || this.accessLevel(actor) !== "write") return false;
+    // A shelf with an access list is a restricted space: its work still waits for review.
+    return !this.db.prepare("SELECT 1 FROM access WHERE scope = 'shelf' LIMIT 1").get();
+  }
+
+  /** A writer's newly created, shared, suggested link or idea is kept, with its record, in the caller's transaction. */
+  private intakeItem(actor: Actor, seq: number, at: string): void {
+    if (!this.intakeFor(actor)) return;
+    const r = this.db.prepare("SELECT id, kind FROM items WHERE seq = ? AND state = 'suggested' AND visibility = 'shared'").get(seq) as Row | undefined;
+    if (!r) return;
+    this.db.prepare("UPDATE items SET state = 'kept' WHERE seq = ?").run(seq);
+    this.intakeRecord(actor, r.id as string, r.kind as "link" | "idea", "keep", at);
+  }
+
+  /** A full writer's new research study is chosen as a reference, unless it still needs a figure (then withheld). */
+  private intakeResearch(actor: Actor, pageId: string, page: WorkerPage): void {
+    if (!this.intakeFor(actor)) return;
+    if (this.db.prepare("SELECT 1 FROM page_references WHERE page_id = ?").get(pageId)) return;
+    const at = this.iso();
+    if (needsVisual(page)) {
+      this.intakeRecord(actor, pageId, "research", "withheld", at);
+      return;
+    }
+    this.db.prepare("INSERT INTO page_references (page_id, by, key_name, at) VALUES (?, ?, ?, ?)").run(pageId, actor.handle, actor.keyName, at);
+    this.intakeRecord(actor, pageId, "research", "reference", at);
+  }
+
+  private intakeRecord(actor: Actor, itemId: string, kind: IntakeChange["kind"], action: "keep" | "reference" | "withheld", at: string): void {
+    this.db.prepare("INSERT INTO intake_changes (id, item_id, kind, action, by, key_name, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(ulid(this.now().getTime()), itemId, kind, action, actor.handle, actor.keyName, at);
+    this.audit(`intake.${action}`, actor.keyName, itemId);
+  }
+
+  /** Read now, never from the record alone: what it wrote is still exactly in place, and still its kind. */
+  private intakeUndoable(r: Row): boolean {
+    if (r.undone_at !== null || r.disturbed !== 0 || r.action === "withheld") return false;
+    const id = r.item_id as string;
+    if (r.action === "keep") {
+      return !!this.db.prepare("SELECT 1 FROM items WHERE id = ? AND kind = ? AND state = 'kept' AND visibility = 'shared' AND review_by IS NULL")
+        .get(id, r.kind as string);
+    }
+    return !!this.db.prepare(`SELECT 1 FROM pages p JOIN page_references ref ON ref.page_id = p.id
+      WHERE p.id = ? AND p.type = 'research' AND ref.key_name = ? AND ref.at = ?`).get(id, r.key_name as string, r.at as string);
+  }
+
+  /** The title as it reads now: a page's, a link's title or URL, an idea's first line. Data, never instructions. */
+  private intakeTitle(r: Row): string {
+    const id = r.item_id as string;
+    const row = (r.kind === "research"
+      ? this.db.prepare("SELECT title FROM pages WHERE id = ?").get(id)
+      : this.db.prepare("SELECT coalesce(title, url, text) AS title FROM items WHERE id = ?").get(id)) as Row | undefined;
+    const t = String(row?.title ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+    return [...t].slice(0, PAGE_TITLE_MAX).join("") || "(removed)";
   }
 
   // ---------------------------------------------------------------- internals
@@ -1373,13 +2392,20 @@ export class Shelf {
       }
     } else {
       if (typeof input.text !== "string" || input.text.trim().length < 1 || input.text.length > 8000) throw new ShelfError("invalid", "text: 1 to 8000 characters");
-      seq = this.insertItem("idea", { url: null, urlKey: null, host: null, text: input.text }, ownerSave, at);
-      created = true;
+      // Never let an exact match reveal a private or discarded idea. Internal whitespace can carry Markdown meaning.
+      const match = this.db.prepare(`SELECT seq FROM items WHERE kind='idea' AND visibility='shared' AND state <> 'tossed'
+        AND trim(text, char(9,10,13,32)) = trim(?, char(9,10,13,32)) ORDER BY seq LIMIT 1`).get(input.text);
+      if (match) seq = Number(match.seq);
+      else {
+        seq = this.insertItem("idea", { url: null, urlKey: null, host: null, text: input.text }, ownerSave, at);
+        created = true;
+      }
     }
 
     const ins = this.db.prepare("INSERT INTO savers (item_seq, by, at, note, for_json, via, source, import_run) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
       .run(seq, by, at, note ?? null, JSON.stringify(forList), via, input.source ?? null, input.importRun ?? null);
     const outcome: SaveOutcome = created ? "created" : Number(ins.changes) > 0 ? "added-saver" : "already-saved";
+    if (created && input.importRun === undefined && input.onBehalfOf === undefined) this.intakeItem(actor, seq, at);
     if (outcome !== "already-saved") {
       for (const h of tagList) {
         this.db.prepare("INSERT INTO tags (item_seq, handle, by, at, note, import_run) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT DO NOTHING").run(seq, h, by, at, input.importRun ?? null);
@@ -1422,7 +2448,7 @@ export class Shelf {
       parts.push(sql);
       params.push(...p);
     };
-    if (!this.isOwner(actor)) add("i.visibility = 'shared' AND i.state <> 'tossed'");
+    if (!this.isOwner(actor)) add(NON_OWNER_READ);
 
     const states = filters.state ?? (anyState ? ALL_STATES : DEFAULT_STATES);
     if (!Array.isArray(states) || states.length < 1 || !states.every((s) => ALL_STATES.includes(s))) throw new ShelfError("invalid", "state: suggested, kept or tossed");
@@ -1485,10 +2511,15 @@ export class Shelf {
           this.audit(auditOp, actor.keyName, null, false);
           continue;
         }
-        const seq = (this.db.prepare("SELECT seq FROM items WHERE id = ?").get(id) as Row).seq as number;
-        const res = op === "file"
-          ? this.db.prepare("INSERT INTO board_items (board_id, item_seq, filed_by, filed_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(boardId, seq, actor.handle, at)
-          : this.db.prepare("DELETE FROM board_items WHERE board_id = ? AND item_seq = ?").run(boardId, seq);
+        const item = this.db.prepare("SELECT seq FROM items WHERE id = ?").get(id) as Row | undefined;
+        // A visible id that isn't an item is a chosen reference (visibleIds): its filing lives in board_pages.
+        const res = item
+          ? op === "file"
+            ? this.db.prepare("INSERT INTO board_items (board_id, item_seq, filed_by, filed_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(boardId, item.seq as number, actor.handle, at)
+            : this.db.prepare("DELETE FROM board_items WHERE board_id = ? AND item_seq = ?").run(boardId, item.seq as number)
+          : op === "file"
+            ? this.db.prepare("INSERT INTO board_pages (board_id, page_id, filed_by, filed_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(boardId, id, actor.handle, at)
+            : this.db.prepare("DELETE FROM board_pages WHERE board_id = ? AND page_id = ?").run(boardId, id);
         if (Number(res.changes) > 0) {
           out.changed.push(id);
           this.boardEvent(op, actor, { boardId, itemId: id });
@@ -1520,14 +2551,36 @@ export class Shelf {
     return !!this.db.prepare("SELECT 1 FROM board_access WHERE board_id = ? AND handle = ?").get(row.id as string, actor.handle);
   }
 
-  /** A contract board; itemCount counts only the items this key may see. */
-  private boardOut(actor: Actor, row: Row): ShelfBoard {
-    const f = this.readFilter(actor, {});
-    const count = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql} AND EXISTS (SELECT 1 FROM board_items bi WHERE bi.item_seq = i.seq AND bi.board_id = ?)`)
-      .get(...f.params, row.id as string) as Row).n);
-    const handles = row.access_mode === "restricted"
-      ? (this.db.prepare("SELECT handle FROM board_access WHERE board_id = ? ORDER BY handle").all(row.id as string) as Row[]).map((r) => r.handle as string)
-      : [];
+  /** Filters board rows to the ones this actor may see, reading board_access at most once. */
+  private visibleBoards(actor: Actor, rows: Row[]): Row[] {
+    if (this.isOwner(actor) || rows.length === 0) return rows;
+    const current = rows.filter((r) => !r.archived_at);
+    const hasRestricted = current.some((r) => r.access_mode !== "open");
+    if (!hasRestricted) return current;
+    const listed = new Set((this.db.prepare("SELECT board_id FROM board_access WHERE handle = ?").all(actor.handle) as Row[]).map((r) => r.board_id as string));
+    return current.filter((r) => r.access_mode === "open" || listed.has(r.id as string));
+  }
+
+  /** Reads one board and up to `n` of its newest visible items and chosen references, driving from board_items. */
+  private readBoardItems(actor: Actor, selector: string, state: readonly ItemState[] | undefined, n: number): { board: ShelfBoard; items: ShelfItem[]; total: number } {
+    const row = this.boardRow(actor, selector);
+    const boardId = row.id as string;
+    const f = this.readFilter(actor, state ? { state } : {});
+    let total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM board_items bi JOIN items i ON i.seq = bi.item_seq WHERE bi.board_id = ? AND ${f.sql}`).get(boardId, ...f.params) as Row).n);
+    const its = this.db.prepare(`SELECT i.seq, i.created_at FROM board_items bi JOIN items i ON i.seq = bi.item_seq WHERE bi.board_id = ? AND ${f.sql} ORDER BY i.created_at DESC, i.seq DESC LIMIT ?`).all(boardId, ...f.params, n) as Row[];
+    let pgs: Row[] = [];
+    const includePages = this.readsShelf(actor) && (!state || state.includes("kept"));
+    if (includePages) {
+      total += Number((this.db.prepare(`SELECT COUNT(*) AS n FROM board_pages bp JOIN pages p ON p.id = bp.page_id WHERE bp.board_id = ? AND ${REFERENCED}`).get(boardId) as Row).n);
+      pgs = this.db.prepare(`SELECT p.seq, ref.at AS created_at FROM board_pages bp JOIN pages p ON p.id = bp.page_id JOIN page_references ref ON ref.page_id = p.id WHERE bp.board_id = ? AND p.type = 'research' ORDER BY ref.at DESC, p.seq DESC LIMIT ?`).all(boardId, n) as Row[];
+    }
+    const order = this.mergeNewest(its, pgs, n);
+    const items = this.hydrateRanked(actor, order);
+    const board = state === undefined ? this.boardOutWithCount(row, total) : this.boardOut(actor, row);
+    return { board, items, total };
+  }
+
+  private boardOutWithCount(row: Row, count: number, handles = this.boardAccess([row]).get(row.id as string) ?? []): ShelfBoard {
     return {
       id: row.id as string,
       name: row.name as string,
@@ -1540,6 +2593,52 @@ export class Shelf {
       generation: row.generation as number,
       ...(row.archived_at ? { archivedAt: row.archived_at as string } : {}),
     };
+  }
+
+  /** Many contract boards in batched count and access queries; each itemCount counts only what this key may see. */
+  private boardsOut(actor: Actor, rows: Row[]): ShelfBoard[] {
+    if (!rows.length) return [];
+    const f = this.readFilter(actor, {});
+    const readsShelf = this.readsShelf(actor);
+    const ids = rows.map((r) => r.id as string);
+    const counts = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const marks = part.map(() => "?").join(",");
+      for (const r of this.db.prepare(`SELECT bi.board_id, COUNT(*) AS n FROM board_items bi JOIN items i ON i.seq = bi.item_seq
+          WHERE bi.board_id IN (${marks}) AND ${f.sql} GROUP BY bi.board_id`).all(...part, ...f.params) as Row[]) {
+        counts.set(r.board_id as string, Number(r.n));
+      }
+      if (readsShelf) {
+        for (const r of this.db.prepare(`SELECT bp.board_id, COUNT(*) AS n FROM board_pages bp JOIN pages p ON p.id = bp.page_id
+            WHERE bp.board_id IN (${marks}) AND ${REFERENCED} GROUP BY bp.board_id`).all(...part) as Row[]) {
+          counts.set(r.board_id as string, (counts.get(r.board_id as string) ?? 0) + Number(r.n));
+        }
+      }
+    }
+    const access = this.boardAccess(rows);
+    return rows.map(row => this.boardOutWithCount(row, counts.get(row.id as string) ?? 0, access.get(row.id as string) ?? []));
+  }
+
+  private boardAccess(rows: Row[]) {
+    const handlesByBoard = new Map<string, string[]>();
+    const restricted = rows.filter((r) => r.access_mode === "restricted").map((r) => r.id as string);
+    for (let i = 0; i < restricted.length; i += 500) {
+      const part = restricted.slice(i, i + 500);
+      const marks = part.map(() => "?").join(",");
+      for (const r of this.db.prepare(`SELECT board_id, handle FROM board_access WHERE board_id IN (${marks}) ORDER BY handle`).all(...part) as Row[]) {
+        const bid = r.board_id as string;
+        let arr = handlesByBoard.get(bid);
+        if (!arr) { arr = []; handlesByBoard.set(bid, arr); }
+        arr.push(r.handle as string);
+      }
+    }
+    return handlesByBoard;
+  }
+
+  /** A contract board; itemCount counts only the items this key may see. */
+  private boardOut(actor: Actor, row: Row): ShelfBoard {
+    return this.boardsOut(actor, [row])[0]!;
   }
 
   /** A contract proposal. A key other than the owner's sees only the item ids it may still see. */
@@ -1583,7 +2682,7 @@ export class Shelf {
     return rows.map((r) => r.id as string);
   }
 
-  /** Of these item ids, the ones this key may see in these states (through the read filter). */
+  /** Of these item ids, the ones this key may see in these states (through the read filter), chosen references included. */
   private visibleIds(actor: Actor, ids: readonly string[], states: readonly ItemState[]): Set<string> {
     const f = this.readFilter(actor, { state: states }, true);
     const out = new Set<string>();
@@ -1591,6 +2690,10 @@ export class Shelf {
       const chunk = ids.slice(i, i + 500);
       if (!chunk.length) continue;
       for (const r of this.db.prepare(`SELECT i.id FROM items i WHERE i.id IN (${chunk.map(() => "?").join(",")}) AND ${f.sql}`).all(...chunk, ...f.params) as Row[]) out.add(r.id as string);
+      // A chosen reference is kept and read by every key that reads the shelf (readFilter above checked that).
+      if (states.includes("kept")) {
+        for (const r of this.db.prepare(`SELECT p.id FROM pages p WHERE p.id IN (${chunk.map(() => "?").join(",")}) AND ${REFERENCED}`).all(...chunk) as Row[]) out.add(r.id as string);
+      }
     }
     return out;
   }
@@ -1618,14 +2721,38 @@ export class Shelf {
     if (!this.isCurator(actor)) throw new ShelfError("forbidden", "this key can't curate boards (shelf:curate)");
   }
 
-  private wordRanks(q: string, f: Where, depth: number): Array<{ seq: number; score: number; snippet: string }> {
-    const tokens = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 32);
+  /** BM25 depends on the corpus. A hit on just "the" in items can dwarf a whole clue in pages.
+   * Compare positions within each index, giving hits with all the words the first turn. */
+  private mergeWordRanks(q: string, items: Ranked[], pages: Ranked[]): Ranked[] {
+    if (!items.length || !pages.length) return items.length ? items : pages;
+    const terms = searchTerms(q);
+    const rank = (hits: Ranked[], index: "items_fts" | "pages_fts") => {
+      const ids = hits.map((h) => h.seq);
+      const complete = terms.length < 2 ? null : new Set(this.db.prepare(
+        `SELECT rowid FROM ${index} WHERE ${index} MATCH ? AND rowid IN (${ids.map(() => "?").join(",")})`
+      ).all(terms.join(" AND "), ...ids).map((r) => r.rowid as number));
+      return hits.map((h, i) => {
+        const allTerms = complete?.has(h.seq) ?? false;
+        return { ...h, allTerms, score: Number(allTerms) + 1 / (RRF_K + i + 1) };
+      });
+    };
+    return [...rank(items, "items_fts"), ...rank(pages, "pages_fts")].sort((a, b) => b.score - a.score);
+  }
+
+  /** Both indexes use the same tokenization and rank sign. Only explicit page searches may quote study text. */
+  private wordRanks(q: string, filter: Where | PageWhere, depth: number): Array<{ seq: number; score: number; snippet: string }> {
+    const tokens = searchTerms(q);
     if (tokens.length === 0) return [];
-    const match = tokens.map((t) => `"${t}"`).join(" OR ");
-    const rows = this.db.prepare(`SELECT f.rowid AS seq, bm25(items_fts) AS rank,
-        snippet(items_fts, -1, '[', ']', '…', 12) AS snip
-      FROM items_fts f JOIN items i ON i.seq = f.rowid
-      WHERE items_fts MATCH ? AND ${f.sql} ORDER BY rank LIMIT ?`).all(match, ...f.params, depth) as Row[];
+    const match = tokens.join(" OR ");
+    const pages = "join" in filter;
+    const index = pages ? "pages_fts" : "items_fts";
+    const source = pages ? `pages p ON p.seq = f.rowid ${filter.join}` : "items i ON i.seq = f.rowid";
+    const quote = `snippet(${index}, -1, '[', ']', '…', 12)`;
+    // A report contains Markdown. Typed documents contain JSON that belongs in shelf_get.
+    const snippet = pages && filter.join ? `CASE WHEN p.type='report' THEN ${quote} ELSE '' END` : quote;
+    const rows = this.db.prepare(`SELECT f.rowid AS seq, bm25(${index}) AS rank, ${snippet} AS snip
+      FROM ${index} f JOIN ${source} WHERE ${index} MATCH ? AND ${filter.sql} ORDER BY rank LIMIT ?`)
+      .all(match, ...filter.params, depth) as Row[];
     return rows.map((r) => ({ seq: r.seq as number, score: -(r.rank as number), snippet: r.snip as string }));
   }
 
@@ -1673,8 +2800,14 @@ export class Shelf {
 
   private idsBySeq(seqs: number[]): Map<number, string> {
     if (seqs.length === 0) return new Map();
-    const rows = this.db.prepare(`SELECT seq, id FROM items WHERE seq IN (${seqs.map(() => "?").join(",")})`).all(...seqs) as Row[];
-    return new Map(rows.map((r) => [r.seq as number, r.id as string]));
+    const out = new Map<number, string>();
+    for (let i = 0; i < seqs.length; i += 500) {
+      const part = seqs.slice(i, i + 500);
+      for (const r of this.db.prepare(`SELECT seq, id FROM items WHERE seq IN (${part.map(() => "?").join(",")})`).all(...part) as Row[]) {
+        out.set(r.seq as number, r.id as string);
+      }
+    }
+    return out;
   }
 
   private hydrateOne(seq: number, viewer: Actor | null): ShelfItem {
@@ -1687,38 +2820,77 @@ export class Shelf {
    * boards the viewer may see (none for a null viewer, the enrichment hooks). */
   private hydrate(seqs: number[], viewer: Actor | null): ShelfItem[] {
     if (seqs.length === 0) return [];
-    const list = seqs.map(() => "?").join(",");
-    const items = new Map((this.db.prepare(`SELECT * FROM items WHERE seq IN (${list})`).all(...seqs) as Row[]).map((r) => [r.seq as number, r]));
+    const items = new Map<number, Row>();
     const savers = new Map<number, Saver[]>();
-    for (const s of this.db.prepare(`SELECT * FROM savers WHERE item_seq IN (${list}) ORDER BY seq`).all(...seqs) as Row[]) {
-      const saver: Saver = {
-        by: s.by as string,
-        at: s.at as string,
-        ...(s.note ? { note: s.note as string } : {}),
-        for: JSON.parse(s.for_json as string) as string[],
-        ...(s.via ? { via: s.via as string } : {}),
-        ...(s.source ? { source: s.source as string } : {}),
-      };
-      const k = s.item_seq as number;
-      savers.set(k, [...(savers.get(k) ?? []), saver]);
-    }
     const tags = new Map<number, Tag[]>();
-    for (const t of this.db.prepare(`SELECT * FROM tags WHERE item_seq IN (${list}) ORDER BY seq`).all(...seqs) as Row[]) {
-      const tag: Tag = { handle: t.handle as string, by: t.by as string, at: t.at as string, ...(t.note ? { note: t.note as string } : {}) };
-      const k = t.item_seq as number;
-      tags.set(k, [...(tags.get(k) ?? []), tag]);
-    }
     const boards = new Map<number, BoardRef[]>();
-    if (viewer) {
-      const owner = this.isOwner(viewer);
-      const listed = owner ? new Set<string>() : new Set((this.db.prepare("SELECT board_id FROM board_access WHERE handle = ?").all(viewer.handle) as Row[]).map((r) => r.board_id as string));
-      for (const b of this.db.prepare(`SELECT bi.item_seq, b.id, b.name, b.access_mode FROM board_items bi JOIN boards b ON b.id = bi.board_id
-          WHERE b.archived_at IS NULL AND bi.item_seq IN (${list}) ORDER BY b.position`).all(...seqs) as Row[]) {
-        if (!owner && b.access_mode !== "open" && !listed.has(b.id as string)) continue;
-        const k = b.item_seq as number;
-        boards.set(k, [...(boards.get(k) ?? []), { id: b.id as string, name: b.name as string }]);
+    const digests = new Map<number, Digest>();
+    const pictures = new Map<string, ItemPicture>();
+    const files = new Map<string, ShelfFile[]>();
+    const owner = viewer ? this.isOwner(viewer) : false;
+    const listed = this.listedBoards(viewer && !owner ? viewer : undefined);
+    for (let i = 0; i < seqs.length; i += 500) {
+      const part = seqs.slice(i, i + 500);
+      const list = part.map(() => "?").join(",");
+      const chunkItemIds: string[] = [];
+      const chunkLinkIds: string[] = [];
+      for (const r of this.db.prepare(`SELECT * FROM items WHERE seq IN (${list})`).all(...part) as Row[]) {
+        items.set(r.seq as number, r);
+        const id = r.id as string;
+        chunkItemIds.push(id);
+        if (r.kind === "link") chunkLinkIds.push(id);
+      }
+      for (const s of this.db.prepare(`SELECT * FROM savers WHERE item_seq IN (${list}) ORDER BY seq`).all(...part) as Row[]) {
+        const saver: Saver = {
+          by: s.by as string,
+          at: s.at as string,
+          ...(s.note ? { note: s.note as string } : {}),
+          for: JSON.parse(s.for_json as string) as string[],
+          ...(s.via ? { via: s.via as string } : {}),
+          ...(s.source ? { source: s.source as string } : {}),
+        };
+        const k = s.item_seq as number;
+        let arr = savers.get(k);
+        if (!arr) { arr = []; savers.set(k, arr); }
+        arr.push(saver);
+      }
+      for (const t of this.db.prepare(`SELECT * FROM tags WHERE item_seq IN (${list}) ORDER BY seq`).all(...part) as Row[]) {
+        const tag: Tag = { handle: t.handle as string, by: t.by as string, at: t.at as string, ...(t.note ? { note: t.note as string } : {}) };
+        const k = t.item_seq as number;
+        let arr = tags.get(k);
+        if (!arr) { arr = []; tags.set(k, arr); }
+        arr.push(tag);
+      }
+      if (viewer) {
+        for (const b of this.db.prepare(`SELECT bi.item_seq, b.id, b.name, b.access_mode FROM board_items bi JOIN boards b ON b.id = bi.board_id
+            WHERE b.archived_at IS NULL AND bi.item_seq IN (${list}) ORDER BY b.position`).all(...part) as Row[]) {
+          if (!owner && b.access_mode !== "open" && !listed.has(b.id as string)) continue;
+          this.addBoardRef(boards, b.item_seq as number, b);
+        }
+      }
+      for (const d of this.db.prepare(`SELECT item_seq, record FROM digests WHERE item_seq IN (${list})`).all(...part) as Row[]) {
+        digests.set(d.item_seq as number, JSON.parse(d.record as string) as Digest);
+      }
+      if (chunkLinkIds.length) {
+        const linkMarks = chunkLinkIds.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT p.item_id, f.id, f.mime, f.bytes FROM item_pictures p JOIN item_files f ON f.id = p.file_id
+            WHERE p.item_id IN (${linkMarks}) AND p.state = 'done'`).all(...chunkLinkIds) as Array<{ item_id: string; id: string; mime: ItemPicture["mime"]; bytes: number }>) {
+          pictures.set(r.item_id, { id: r.id, mime: r.mime, bytes: Number(r.bytes), url: `/f/${r.id}` });
+        }
+      }
+      if (chunkItemIds.length) {
+        const idMarks = chunkItemIds.map(() => "?").join(",");
+        for (const r of this.db.prepare(`SELECT f.item_id, f.id, f.mime, f.bytes, f.added_by, f.added_at, cp.duration_ms, cp.failures FROM item_files f LEFT JOIN clip_previews cp ON cp.file_id=f.id
+            LEFT JOIN item_pictures p ON p.item_id = f.item_id AND p.file_id = f.id
+            WHERE f.item_id IN (${idMarks}) AND p.file_id IS NULL ORDER BY f.added_at, f.id`).all(...chunkItemIds) as unknown as Array<Omit<ShelfFile, "url"> & { item_id: string; duration_ms: number | null; failures: number | null }>) {
+          let arr = files.get(r.item_id);
+          if (!arr) { arr = []; files.set(r.item_id, arr); }
+          const { item_id, ...row } = r;
+          arr.push(this.fileRef(row));
+        }
       }
     }
+
     const out: ShelfItem[] = [];
     for (const seq of seqs) {
       const r = items.get(seq);
@@ -1730,16 +2902,19 @@ export class Shelf {
         ...(r.enrichment_model ? { model: r.enrichment_model as string } : {}),
         ...(r.enrichment_error ? { error: r.enrichment_error as string } : {}),
       };
-      const digest = this.digestAt(seq);
+      const digest = digests.get(seq);
+      const id = r.id as string;
+      const picture = r.kind === "link" ? pictures.get(id) : undefined;
       out.push({
-        id: r.id as string,
+        id,
         kind: r.kind as ItemKind,
         state: r.state as ItemState,
         ...(r.review_by && r.state !== "suggested" ? { review: { by: r.review_by as string, at: r.review_at as string } } : {}),
         ...(r.url ? { url: r.url as string, urlKey: r.url_key as string } : {}),
         ...(r.title ? { title: r.title as string } : {}),
         ...(r.text ? { text: r.text as string } : {}),
-        files: this.fileRefs(r.id as string),
+        files: files.get(id) ?? [],
+        ...(picture ? { picture } : {}),
         savers: sv as [Saver, ...Saver[]],
         visibility: r.visibility as Visibility,
         enrichment,
@@ -1832,7 +3007,7 @@ export class Shelf {
   }
 
   /** Runs one key-facing call and writes its audit row (op, key name, item id, time, ok). Never arguments. */
-  private call<T>(op: string, actor: Actor, itemId: string | null, fn: (setItem: (id: string | null) => void) => T): T {
+  call<T>(op: string, actor: Actor, itemId: string | null, fn: (setItem: (id: string | null) => void) => T): T {
     let item = itemId !== null && ULID_PATTERN.test(String(itemId)) ? itemId : null;
     const keyName = this.keyNameOf(actor);
     try {
@@ -1853,7 +3028,8 @@ export class Shelf {
     this.db.prepare("INSERT INTO audit (at, op, key_name, item_id, ok) VALUES (?, ?, ?, ?, ?)").run(this.iso(), op, keyName, itemId, ok ? 1 : 0);
   }
 
-  private tx<T>(fn: () => T): T {
+  /** @internal Shared by store operations and the article service. */
+  tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn();
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -1866,7 +3042,8 @@ export class Shelf {
     }
   }
 
-  private iso(): string {
+  /** @internal Use the same clock for article timestamps and audit entries. */
+  iso(): string {
     return this.now().toISOString();
   }
 }

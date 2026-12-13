@@ -2,11 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_keys.result.schema.json",
   "title": "ShelfKeysResult",
-  "description": "Each key's name, handle, scopes, creation time, whether it is revoked, its last audited call, its calls in the last 7 days, from the keys and audit tables, and the distinct pieces of work it cited in the last 7 days, from the citations table. Never a key or its hash; the shelf's own words only, so there is no thirdParty block.",
+  "description": "Each key's name, handle, scopes, creation time, whether it is revoked, its last audited call, its calls in the last 7 days, from the keys and audit tables, and the distinct pieces of work it cited in the last 7 days, from the citations table. A connected app's key (spec part 16) also carries app: the app's own name and addresses. Never a key or its hash. Only an app's name is other people's words, and a result that carries one names it in thirdParty.",
   "x-schemaVersion": 1,
   "type": "object",
   "additionalProperties": false,
-  "required": ["keys"],
+  "required": [
+    "keys"
+  ],
   "properties": {
     "keys": {
       "type": "array",
@@ -15,26 +17,110 @@
         "title": "ShelfKeyUsage",
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "handle", "scopes", "createdAt", "revoked", "lastUsedAt", "callsLast7d"],
+        "required": [
+          "name",
+          "handle",
+          "scopes",
+          "createdAt",
+          "revoked",
+          "lastUsedAt",
+          "callsLast7d"
+        ],
         "properties": {
-          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$", "description": "The key's name (one per agent)." },
-          "handle": { "$ref": "../common.schema.json#/$defs/handle" },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,63}$",
+            "description": "The key's name (one per agent)."
+          },
+          "handle": {
+            "$ref": "../common.schema.json#/$defs/handle"
+          },
           "scopes": {
             "type": "array",
             "minItems": 1,
             "maxItems": 20,
-            "items": { "type": "string", "pattern": "^shelf:[a-z][a-z0-9:-]{1,63}$" }
+            "items": {
+              "type": "string",
+              "pattern": "^shelf:[a-z][a-z0-9:-]{1,63}$"
+            }
           },
-          "createdAt": { "$ref": "../common.schema.json#/$defs/timestamp" },
-          "revoked": { "type": "boolean" },
+          "createdAt": {
+            "$ref": "../common.schema.json#/$defs/timestamp"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
           "lastUsedAt": {
             "description": "The time of the key's newest audit row, or null when it has never made a call.",
-            "oneOf": [{ "$ref": "../common.schema.json#/$defs/timestamp" }, { "type": "null" }]
+            "oneOf": [
+              {
+                "$ref": "../common.schema.json#/$defs/timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "callsLast7d": { "type": "integer", "minimum": 0, "description": "Audit rows for the key in the 7 days before the call." },
-          "citedWorkLast7d": { "type": "integer", "minimum": 0, "description": "Distinct pieces of work (a ticket, a URL, or the two together, as shelf_cite named them) this key cited shelf items for in the 7 days before the call, from the citations table. 0 when the shelf has no citations table. Added within v1, so an older shelf may leave it out." }
+          "callsLast7d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Audit rows for the key in the 7 days before the call."
+          },
+          "citedWorkLast7d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct pieces of work (a ticket, a URL, or the two together, as shelf_cite named them) this key cited shelf items for in the 7 days before the call, from the citations table. 0 when the shelf has no citations table. Added within v1, so an older shelf may leave it out."
+          },
+          "app": {
+            "title": "ShelfKeyApp",
+            "description": "Set when the key is a connected app's: an app the owner allowed through its own OAuth sign-in (spec part 16). Added within v1, so an older shelf leaves it out.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "client",
+              "via",
+              "redirectHosts"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "The app's own name for itself: its words, not the shelf's."
+              },
+              "client": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The app's client_id: the https URL of its metadata document, or the id the shelf gave it when it registered."
+              },
+              "via": {
+                "enum": [
+                  "document",
+                  "registration"
+                ],
+                "description": "document: the shelf read the app's metadata at its client_id URL. registration: the app registered itself, so its name is unchecked."
+              },
+              "redirectHosts": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "description": "The hosts the app's sign-in returns to."
+              }
+            }
+          }
         }
       }
+    },
+    "thirdParty": {
+      "$ref": "../common.schema.json#/$defs/thirdParty"
     }
   }
 }

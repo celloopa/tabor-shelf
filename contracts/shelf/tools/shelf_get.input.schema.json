@@ -2,13 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_get.input.schema.json",
   "title": "ShelfGetInput",
-  "description": "One shelf item in full, with its savers and tags.",
+  "description": "One shelf item in full, with its savers and tags. A typed research page also answers research: its findings with their evidence and sources, the unknowns, figure captions and the page's version. Give finding to read just that one finding (zero-based) with its source and the work notes on it or on the whole page.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",
   "additionalProperties": false,
   "required": ["id"],
   "properties": {
-    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The item's id." }
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The item's id." },
+    "finding": { "type": "integer", "minimum": 0, "description": "Read one finding and its source by the finding's zero-based index. Only valid for a research page that contains this finding." }
   }
 }

@@ -76,7 +76,8 @@ export async function readKept(call: CallTool, max: number): Promise<KeptRead> {
       if (items.length >= max) return { items, total, capped: items.length < total, skippedAtTie };
     }
     if (page.items.length < PAGE) break;
-    const oldest = page.items[page.items.length - 1].createdAt as string;
+    const last = page.items[page.items.length - 1];
+    const oldest = (last.reference?.at ?? last.createdAt) as string;
     if (fresh === 0) {
       skippedAtTie = true;
       until = new Date(new Date(oldest).getTime() - 1).toISOString();
@@ -112,6 +113,8 @@ export function digestItem(it: any): Record<string, unknown> {
   const d: Record<string, unknown> = { id: it.id, kind: it.kind };
   if (it.title) d.title = clean(it.title, 140);
   if (it.kind === "idea" && it.text) d.text = clean(it.text, 300);
+  // A chosen research page: its short answer only (never its document), an agent's words like any saved text.
+  if (it.kind === "page" && it.body) d.answer = clean(it.body, 300);
   if (it.url) {
     try {
       d.host = new URL(it.url).host;

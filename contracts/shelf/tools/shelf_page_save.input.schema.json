@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_page_save.input.schema.json",
   "title": "ShelfPageSaveInput",
-  "description": "Save a written report as a page and get back its link, for a message that would run past its length: the message carries the link, the page carries the write-up. A page is kept apart from the owner's taste: it never shows in shelf_context, the owner's review queue, boards, enrichment or mentions, and search or recent show it only with kind page. The owner, keys that read the shelf, and the key that saved it can open it; it opens on the owner's page at the link.",
+  "description": "Save a Markdown report or a study and get its id and link. For research, send type research, title (up to 120 characters), answer, provider, optional ticket and a body with findings, unknowns, optional sources and figures. Put each finding's own evidence next to its claim, not a long dump in a note or the answer. Visual research (design inspiration, UI patterns, layouts, visual comparisons, anything shown in a screenshot) needs at least one captioned figure: without one the page still saves and the result's evidence says how to add a figure to the same id. For Markdown, send title and a text body with optional ticket and images. Shelf readers and the saving key can read the page. A writer can add a study to search, context and boards with shelf_page_reference.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:page",
   "type": "object",
   "additionalProperties": false,
   "required": ["title", "body"],
   "properties": {
+    "type": {
+      "const": "research",
+      "description": "Send research for a typed research page; leave it out for a Markdown report. Only research is accepted here."
+    },
     "title": {
       "type": "string",
       "minLength": 1,
@@ -16,11 +20,28 @@
       "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
       "description": "The page's title, 1 to 200 characters on one line."
     },
-    "body": {
+    "answer": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 100000,
-      "description": "The report in Markdown, up to 100,000 characters: headings, lists, tables, code and http(s) links render; raw HTML shows as text."
+      "maxLength": 400,
+      "description": "A research page's answer, shown before its body: up to 3 sentences and 400 characters. Only with type research."
+    },
+    "provider": {
+      "$ref": "../pages/page.schema.json#/$defs/provider",
+      "description": "A research page's provider label. Only with type research."
+    },
+    "body": {
+      "description": "A Markdown report as text, up to 100,000 characters (headings, lists, tables, code and http(s) links render; raw HTML shows as text); or, with type research, the research body: findings (claim, evidence, source? as a zero-based index into sources), unknowns, sources? and up to 3 figures?.",
+      "oneOf": [
+        {
+          "$ref": "../pages/page.schema.json#/$defs/research"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        }
+      ]
     },
     "ticket": {
       "$ref": "../common.schema.json#/$defs/ticketKey",
@@ -37,7 +58,7 @@
         "maxLength": 2048,
         "pattern": "^https://[^\\s;,'\"]+$"
       },
-      "description": "Up to 3 https image URLs the body may show with ![alt](url). An image whose URL is not listed here is not shown."
+      "description": "Up to 3 https image URLs the body may show with ![alt](url). An image whose URL is not listed here is not shown. Markdown reports only."
     }
   }
 }

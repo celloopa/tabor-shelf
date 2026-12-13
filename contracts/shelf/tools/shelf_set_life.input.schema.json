@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_set_life.input.schema.json",
+  "title": "ShelfSetLifeInput",
+  "description": "The owner's correction of an item's life: one-off or resource, on record with who and when; derived clears it, so the item's uses decide again.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:owner",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "life"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The item's id." },
+    "life": { "enum": ["one-off", "resource", "derived"], "description": "one-off or resource to correct it; derived to clear the correction." }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_page_reference.result.schema.json",
+  "title": "ShelfPageReferenceResult",
+  "description": "Whether the page is a reference now, and whether this call changed that. Ids and flags only, so there is no thirdParty block.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "enabled", "changed"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid" },
+    "enabled": { "type": "boolean" },
+    "changed": { "type": "boolean" }
+  }
+}

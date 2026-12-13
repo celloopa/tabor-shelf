@@ -19,6 +19,9 @@ export async function doctor(env: NodeJS.ProcessEnv = process.env, out: (line: s
   const request = (url: string, init: RequestInit = {}) => (io.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(5000), redirect: 'error' });
   await check('Node', 'install Node 24 or later', () => { if (Number(process.versions.node.split('.')[0]) < 24) throw 0; return process.versions.node; });
   await check('pnpm', 'npm install -g pnpm@11', async () => { const version = io.pnpmVersion ? io.pnpmVersion() : (await promisify(execFile)('pnpm', ['--version'], { encoding: 'utf8', timeout: 5000 })).stdout.trim(); if (Number(version.split('.')[0]) < 11) throw 0; return version; });
+  await check('clip decoder', 'install the ffmpeg package and put ffmpeg and ffprobe on PATH', async () => {
+    for (const binary of ['ffmpeg', 'ffprobe']) await promisify(execFile)(binary, ['-version'], { timeout: 5000 });
+  });
   await check('port', 'stop the other process or set TABOR_PORT, then pnpm start', async () => {
     try { const r = await request(base + '/v1/health'); if (r.ok && (await r.json() as any).ok === true) return `shelf answering on ${port}`; } catch { /* try a free port */ }
     await new Promise<void>((resolve, reject) => { const s = createServer(); s.once('error', reject); s.listen(port, '127.0.0.1', () => s.close(e => e ? reject(e) : resolve())); });

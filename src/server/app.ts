@@ -27,14 +27,17 @@ import { tools as contractTools } from "../generated/contract.ts";
 import { PROTOTYPE_REQUEST_BYTES, type PageRecord } from "../store/page-doc.ts";
 import { MEDIA_BYTES } from "../store/media.ts";
 import { normalizeUrl, ShelfError, type Actor, type Shelf } from "../store/index.ts";
-import { saveOne, savePage, type MentionQueue, type ToolContext } from "../tools/index.ts";
+import { markdownPageError, saveOne, savePage, type MentionQueue, type ToolContext } from "../tools/index.ts";
 import { thirdParty } from "../tools/third-party.ts";
 import { toPending } from "./enrich-store.ts";
+import { evidenceNote, needsVisual } from "../store/evidence.ts";
 import { handleRpc, malformed, type RpcRequest, type RpcResponse } from "./mcp.ts";
 import { RateLimit } from "./rate.ts";
 import { COOKIE, checkBasePath, createPage, type Page } from "./page/index.ts";
 import type { ShelfResolver } from "./resolve.ts";
 import { bearerToken } from "./auth.ts";
+import { createOAuth } from "./oauth/index.ts";
+import type { FetchDeps } from "../enrich/fetch-meta.ts";
 
 const RATE_PER_MINUTE = 120;
 const BATCH_MAX = 20;
@@ -70,6 +73,8 @@ export interface ServerDeps {
   /** A ticket's page on the Hive with {key} for the key (TABOR_TICKET_URL), for a page's ticket link; unset, the ticket
    *  shows as text. */
   ticketUrl?: string | undefined;
+  /** The network an OAuth client's metadata document is fetched over (tests); the enrichment guard applies either way. */
+  oauthFetch?: FetchDeps | undefined;
   now?: (() => number) | undefined;
   log?: ((line: LogLine) => void) | undefined;
 }
@@ -153,15 +158,29 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
     log({ kind: "shelf_refused", method: c.req.method, path: c.req.path.slice(0, 40), status, auth, ua: clean(c.req.header("user-agent"), 120), at: at() });
   };
 
+  // The page and the OAuth routes are made here and mounted last (below): /mcp's 401 names the OAuth metadata.
+  const page = createPage({ setup: deps.setup, shelf: deps.shelf, now, log, basePath, ticketUrl: deps.ticketUrl, mentions: deps.mentions, fileOrigin: files.config ? new URL(files.config.endpoint).origin : undefined });
+  const oauth = createOAuth({ shelf: deps.shelf, page, basePath, publicUrl: deps.publicUrl, now, log, documentFetch: deps.oauthFetch });
+
   /** The caller's actor, or a 401/429 response. A refused request is logged without its key. With `plain`, the
-   * refusal is one readable line as text/plain (the iOS Shortcut shows it as is). */
-  const authorize = (c: Context, plain = false): Actor | Response => {
+   * refusal is one readable line as text/plain (the iOS Shortcut shows it as is). With `mcp`, an OAuth access token
+   * (part 16) is taken too, and a 401 points to the OAuth metadata. */
+  const authorize = (c: Context, plain = false, mcp = false): Actor | Response => {
     const h = c.req.header("authorization");
     const token = bearerToken(h);
-    const actor = token ? deps.shelf.authenticate(token) : null;
+    let actor: Actor | null = null;
+    let fault: string | undefined;
+    if (token && mcp && oauth.isToken(token)) {
+      const r = oauth.authenticate(c, token);
+      if (typeof r === "string") fault = r === "expired" ? "the access token expired" : r === "wrong-resource" ? "the token is for another address" : "unknown or revoked token";
+      else actor = r;
+    } else if (token) {
+      actor = deps.shelf.authenticate(token);
+    }
     if (!actor) {
       refused(c, 401, authKind(h, false));
-      c.header("www-authenticate", 'Bearer realm="tabor-shelf"');
+      if (mcp) oauth.challenge(c, fault);
+      else c.header("www-authenticate", 'Bearer realm="tabor-shelf"');
       if (plain) return c.text(token ? "Couldn't save: the key was not accepted" : "Couldn't save: no key was sent", 401);
       return c.json(errBody("unauthorized", token ? "unknown or revoked key" : "send Authorization: Bearer <key>"), 401);
     }
@@ -188,7 +207,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
 
   const mcpLimit = bodyLimit({ maxSize: MCP_BODY_MAX, onError: (c) => c.json(errBody("too-big", "requests are at most 1 MB"), 413) });
   app.post("/mcp", mcpLimit, async (c) => {
-    const actor = authorize(c);
+    const actor = authorize(c, false, true);
     if (actor instanceof Response) return actor;
     let body: unknown;
     try {
@@ -366,13 +385,19 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
     try { await files.delete(actor, c.req.param("id"), c.req.param("file")); return c.body(null, 204); }
     catch (e) { return fileError(c, e); }
   });
-  app.get("/f/:id", (c) => {
+  app.get("/f/:id/:suffix?", (c) => {
     c.header("cache-control", "no-store");
     c.header("referrer-policy", "no-referrer");
     try {
       const session = page.sessions.get(getCookie(c, COOKIE));
       const token = bearerToken(c.req.header("authorization"));
       const actor = session?.actor ?? (token ? deps.shelf.authenticate(token) : null);
+      if (c.req.param("suffix")) {
+        if (c.req.param("suffix") !== "poster") return c.notFound();
+        const jpeg = files.poster(actor, c.req.param("id"));
+        return jpeg ? c.body(Uint8Array.from(jpeg), 200, { "content-type":"image/jpeg", "x-content-type-options":"nosniff" })
+          : c.json(errBody("not-found", "poster: not found"), 404);
+      }
       const url = files.read(actor, c.req.param("id"), c.req.header("range"));
       if (url instanceof Response) return url;
       return url ? c.redirect(url, 302) : c.json(errBody("not-found", "file: not found"), 404);
@@ -405,7 +430,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
     if (actor instanceof Response) return actor;
     try {
       const contentType = c.req.header("content-type");
-      const { id } = deps.shelf.uploadMedia({ actor, bytes: new Uint8Array(await c.req.arrayBuffer()), ...(contentType === undefined ? {} : { contentType }) });
+      const { id } = await deps.shelf.uploadMedia({ actor, bytes: new Uint8Array(await c.req.arrayBuffer()), ...(contentType === undefined ? {} : { contentType }) });
       return c.json({ id, url: `${pageBase(c)}/m/${id}` }, 201);
     } catch (err) {
       if (err instanceof ShelfError && err.code === "rate-limited") c.header("retry-after", "3600");
@@ -433,12 +458,17 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
       if (body.type !== undefined) {
         const p = deps.shelf.saveTypedPage({ actor, page: body, mediaBases: mediaBases(c), ...(id ? { id } : {}) });
         done(true);
-        return c.json(summary(p, c), id ? 200 : 201);
+        const result = summary(p, c);
+        if (needsVisual(body)) c.header("Tabor-Evidence", evidenceNote(p.id, result.url).message);
+        return c.json(result, id ? 200 : 201);
       }
       if (!restPageValid(body)) {
         const e = restPageValid.errors?.[0];
         throw new ShelfError("invalid", `${e?.instancePath?.slice(1) || e?.params.missingProperty || "body"}: ${e?.message ?? "invalid"}`.slice(0, 300));
       }
+      // The tool's schema also holds research's fields; a page without type takes the Markdown fields alone (APP-120).
+      const shape = markdownPageError(body as Record<string, unknown>);
+      if (shape) throw new ShelfError("invalid", shape);
       if (id) {
         deps.shelf.savePage({ ...(body as unknown as Parameters<Shelf["savePage"]>[0]), actor, id, mediaBases: mediaBases(c) });
         done(true);
@@ -526,7 +556,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
       enrichLog("set", actor, false, started);
       return c.json(errBody("invalid", "an item id and a JSON object"), 400);
     }
-    const patch = Object.fromEntries(["state", "title", "description", "classifiers", "model", "error"].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+    const patch = Object.fromEntries(["state", "title", "description", "classifiers", "model", "error", "image"].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
     try {
       const item = deps.shelf.setEnrichment(id, patch as unknown as Parameters<Shelf["setEnrichment"]>[1]);
       enrichLog("set", actor, true, started);
@@ -642,7 +672,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
   });
 
   // The page writes its own routes under the base path, so it mounts on root.
-  const page = createPage({ setup: deps.setup, shelf: deps.shelf, now, log, basePath, ticketUrl: deps.ticketUrl, fileOrigin: files.config ? new URL(files.config.endpoint).origin : undefined });
+  root.route("/", oauth.routes);
   root.route("/", page);
 
   return Object.assign(root, { page });

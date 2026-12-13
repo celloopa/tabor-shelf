@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_article_queue.input.schema.json",
+  "title": "ShelfArticleQueueInput",
+  "description": "List the originals whose article is due: no article yet, or the original or its additions changed since the last one. Each comes with its text, additions and the revision to pass to shelf_article_save. Before you write one, search the shelf (shelf_search) for related kept items and read the evidence you use. Pages through the queue with after (the next an answer gave).",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:curate",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "after": { "$ref": "../common.schema.json#/$defs/ulid", "description": "Continue after this id: the next a previous answer gave." },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "At most this many originals (1 to 10)." }
+  }
+}

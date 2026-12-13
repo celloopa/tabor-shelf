@@ -3,7 +3,9 @@
 // and only the shelf tools of its mode; anything else is denied without a prompt. Auth is the machine's Claude Code
 // login (the SDK runs Claude Code), so there is no API key here.
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { JanitorConfig } from "./config.ts";
+import { EDIT_HOOK_GENERATIONS, type JanitorConfig } from "./config.ts";
+import { editPass, type EditStats } from "./editor-pass.ts";
+import { applyNeonFile, defaultNeonJson, applyNeonPropose, neonFooter, planNeonFile, planNeonPropose, type NeonJsonFn } from "./neon-boards.ts";
 import { checkProposePlan, FILE_PLAN_SCHEMA, fileSummary, PROPOSE_PLAN_SCHEMA, proposeSummary, type FilePlan, type ProposePlan } from "./plan.ts";
 import { fileTask, proposeTask, SYSTEM_PROMPT } from "./prompt.ts";
 import { clean, digestItem, readKept, unfiled, type CallTool } from "./shelf.ts";
@@ -12,10 +14,11 @@ import { allowedTools, disallowedTools, SERVER_NAME, type Mode } from "./tools.t
 
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
 
-interface RunDeps {
+export interface RunDeps {
   config: JanitorConfig;
   call: CallTool;
   query: QueryFn;
+  neonJson?: NeonJsonFn | undefined;
   out: (line: string) => void;
   /** SDK stderr, already scrubbed; only wired with --debug. */
   debug?: ((s: string) => void) | undefined;
@@ -122,6 +125,15 @@ export async function runPropose(deps: RunDeps, dryRun: boolean): Promise<number
     boards: p.boards.map((b: any) => ({ name: b.name, intention: b.intention, items: b.itemIds.length })),
   }));
   const leftovers = proposeHints(deps);
+  if (deps.config.provider === "neon") {
+    const plan = await planNeonPropose({ neonJson: deps.neonJson, model: deps.config.model, items: kept.items, boards, proposals, total: kept.total, capped: kept.capped, leftovers });
+    const problems = checkProposePlan(plan, kept.items.map((i) => i.id));
+    if (kept.skippedAtTie) problems.push("more than 50 items share one saved time; some may not have been read");
+    const proposal = dryRun ? undefined : await applyNeonPropose(deps.call, plan);
+    for (const line of proposeSummary(plan, { dryRun, itemsRead: kept.items.length, proposal, problems })) deps.out(line);
+    deps.out(neonFooter(deps.config.model, proposal ? ["shelf_board_propose×1"] : []));
+    return dryRun || proposal ? 0 : 1;
+  }
   const prompt = proposeTask({ items: kept.items.map(digestItem), boards, proposals, dryRun, total: kept.total, capped: kept.capped, leftovers });
   const outcome = await runAgent(deps, "propose", dryRun, prompt);
   const plan = outcome.plan as ProposePlan;
@@ -189,10 +201,20 @@ export async function filePass(deps: RunDeps, dryRun: boolean, now: () => Date =
     return { unfiled: open.length, newToJudge: 0, filed: 0, leftovers, modelCalled: false };
   }
   const batch = todo.slice(0, deps.config.maxItems);
-  const prompt = fileTask({ items: batch.map(digestItem), boards: boards.map((b) => ({ name: b.name, intention: b.intention, itemCount: b.itemCount })), dryRun });
-  const outcome = await runAgent(deps, "file", dryRun, prompt);
-  const plan = outcome.plan as FilePlan;
+  const boardDigests = boards.map((b) => ({ name: b.name, intention: b.intention, itemCount: b.itemCount }));
   const batchIds = new Set(batch.map((it) => it.id));
+  let plan: FilePlan;
+  let summary: string;
+  if (deps.config.provider === "neon") {
+    plan = await planNeonFile({ neonJson: deps.neonJson, model: deps.config.model, items: batch, boards: boardDigests });
+    const calls = dryRun ? 0 : await applyNeonFile(deps.call, plan);
+    summary = neonFooter(deps.config.model, calls ? [`shelf_board_file×${calls}`] : []);
+  } else {
+    const prompt = fileTask({ items: batch.map(digestItem), boards: boardDigests, dryRun });
+    const outcome = await runAgent(deps, "file", dryRun, prompt);
+    plan = outcome.plan as FilePlan;
+    summary = footer(outcome, deps.config.model);
+  }
   let after: number | undefined;
   if (!dryRun) {
     const stillOpen = unfiled((await readKept(deps.call, Number.MAX_SAFE_INTEGER)).items).map((it) => it.id);
@@ -201,7 +223,7 @@ export async function filePass(deps: RunDeps, dryRun: boolean, now: () => Date =
     save();
   }
   for (const line of fileSummary(plan, { dryRun, unfiledBefore: todo.length, unfiledAfter: after })) deps.out(line);
-  deps.out(footer(outcome, deps.config.model));
+  deps.out(summary);
   const filed = new Set(plan.filed.flatMap((f) => f.itemIds).filter((id) => batchIds.has(id))).size;
   return { unfiled: open.length, newToJudge: todo.length, filed, leftovers: Object.keys(state.noneFits).length, modelCalled: true };
 }
@@ -237,4 +259,37 @@ export async function runLeftovers(deps: RunDeps, now: () => Date = () => new Da
     deps.out(`      ${clean(j.reason, REASON_MAX)}  [${j.at.slice(0, 10)}]${stale}`);
   }
   return 0;
+}
+
+// ---------------------------------------------------------------- articles (APP-131)
+
+/** The backfill reads at most this many queue pages (10 entries each) in one run. */
+const EDIT_BACKFILL_PAGES = 1000;
+/** The loop's hook reads at most this many queue pages a pass; the cursor carries on from there next time. */
+const EDIT_HOOK_PAGES = 10;
+
+const editGenerate = (deps: RunDeps) => deps.neonJson ?? defaultNeonJson;
+
+/**
+ * `janitor edit [--dry-run]`: one run over the whole article queue from its head, drafting every original that has no
+ * current article, up to TABOR_JANITOR_MAX_ITEMS drafts. Failed originals are tried again here; non-studies already
+ * judged at their current revision are not. Prints ids and counts only.
+ */
+export async function runEdit(deps: RunDeps, dryRun: boolean): Promise<number> {
+  const s = await editPass({
+    call: deps.call, generate: editGenerate(deps), statePath: deps.config.editStatePath, dryRun,
+    maxGenerations: deps.config.maxItems, maxPages: EDIT_BACKFILL_PAGES, useCursor: false, retryFailed: true, out: deps.out,
+  });
+  const verb = dryRun ? "would draft" : "drafted";
+  deps.out(`${s.scanned} originals read; ${verb} ${s.generated}, saved ${s.saved}, unchanged ${s.unchanged}, not research ${s.notResearch}, already judged ${s.known}, failed ${s.failed}, invalid ${s.invalid}${s.reachedEnd ? "" : " (stopped before the end of the queue)"}${dryRun ? " (dry run: nothing written)" : ""}`);
+  return s.stopped || s.failed ? 1 : 0;
+}
+
+/** One hook pass inside `file --loop`: at most EDIT_HOOK_GENERATIONS drafts, starting where the last one stopped. */
+export async function editHookPass(deps: RunDeps, dryRun: boolean, now?: () => Date): Promise<EditStats> {
+  return await editPass({
+    call: deps.call, generate: editGenerate(deps), statePath: deps.config.editStatePath, dryRun,
+    maxGenerations: EDIT_HOOK_GENERATIONS, maxPages: EDIT_HOOK_PAGES, useCursor: true, retryFailed: false,
+    out: () => { /* the loop prints one JSON line per hook pass, not per original */ }, ...(now ? { now } : {}),
+  });
 }

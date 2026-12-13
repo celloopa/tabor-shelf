@@ -69,7 +69,7 @@ test('doctor gives nine plain lines with fixes, validates authenticated MCP, and
   }) as typeof fetch;
   try {
     assert.equal(await doctor(env, line => lines.push(line), { fetch: transport, pnpmVersion: () => '11.0.3' }), 0);
-    assert.equal(lines.length, 9);
+    assert.equal(lines.length, 10);
     for (const line of lines) { assert.match(line, /^OK .*; fix: /); assert.ok(!line.includes('\n')); }
     assert.ok(lines.some(line => line.includes('local, write-read-delete passed')));
     const red: string[] = [];

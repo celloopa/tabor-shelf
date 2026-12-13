@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_article_queue.result.schema.json",
+  "title": "ShelfArticleQueueResult",
+  "description": "The originals due an article, each with its text, author, additions and current revision, and next when more wait. Titles, text and additions are other people's words, named in thirdParty.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "thirdParty"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "title": "ArticleSource",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "revision", "title", "text", "by", "additions"],
+        "properties": {
+          "id": { "$ref": "../common.schema.json#/$defs/ulid" },
+          "kind": { "enum": ["research", "report", "idea"], "description": "A research page, a Markdown report or a kept shared idea note." },
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The original's current revision; pass it to shelf_article_save." },
+          "title": { "type": "string" },
+          "text": { "type": "string", "description": "The original as plain text. A research page's carries its answer, findings with evidence and sources, unknowns, sources and figure captions." },
+          "by": { "type": "string", "description": "The original's author's handle, or empty when unknown." },
+          "additions": {
+            "type": "array",
+            "description": "Every attributed addition, oldest first: saver and tag notes and contributions.",
+            "items": {
+              "title": "ArticleAddition",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["by", "at", "text"],
+              "properties": {
+                "by": { "type": "string" },
+                "at": { "$ref": "../common.schema.json#/$defs/timestamp" },
+                "text": { "type": "string" },
+                "work": { "type": "string", "description": "The work a contribution came from: a ticket key or an https link." },
+                "finding": { "type": "integer", "minimum": 0, "description": "The research finding a contribution is about, by zero-based index." },
+                "version": { "type": "integer", "minimum": 1, "description": "The research page version that finding index belongs to." },
+                "currentIndex": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "description": "Only on an addition to a finding: the finding's zero-based index on the page now when exactly one current finding has the same claim, evidence and source, or null when that finding changed, is gone or now appears twice. finding and version stay as written." }
+              }
+            }
+          }
+        }
+      }
+    },
+    "next": { "$ref": "../common.schema.json#/$defs/ulid", "description": "Pass as after for the next page; absent when none wait." },
+    "thirdParty": { "$ref": "../common.schema.json#/$defs/thirdParty" }
+  }
+}

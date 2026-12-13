@@ -1,3 +1,4 @@
+import { articleViews, staleArticles, workNotes, type ArticleView } from "../articles.ts";
 // His shelf page (spec part 7, APP-23): server-rendered HTML behind his owner key, mounted in createApp.
 //   GET  /                    the shelf: tabs To review (suggested), Shelf (kept), Tossed; search; filters
 //   GET  /signin, POST /signin  one password field; only an owner key signs in; sets the session cookie
@@ -6,8 +7,12 @@
 //   POST /review/undo         {token}: cancels a review still waiting
 //   POST /visibility          {id, visibility}: the store's setVisibility
 //   POST /proposal            {id, decision: approve | reject}: the store's approveProposal or rejectProposal (part 10)
+//   POST /hand, /hand/back    {ids (1 to 20), handle, note?}: hand items to an agent (a tag from him), or take his back
+//   POST /pickup, /pickup/undo  {id} / {id, at}: "I've read it" for a handoff to him, and its undo (part 17)
 //   GET  /p/:id               a page (APP-72): an agent's report, its Markdown rendered through an allow-list
 //                             (markdown.ts); signed out, sign-in comes first and then comes back here
+//   POST /p/:id/reference     {action: save | remove}: a research page on or off his shelf (APP-121, setPageReference)
+//   POST /intake/undo         {id}: takes back one automated save on the Trail's change report (APP-140, undoIntake)
 //   GET  /assets/shelf.css, /assets/shelf.js, and the kit's stylesheets (kit-css.ts): tokens.css, kit-mode.css,
 //        kit-sdk.css, kit-button.css, kit-field.css
 // Every path above sits under the base path (TABOR_BASE_PATH, e.g. /shelf; "" for the root): the page's links, forms,
@@ -24,28 +29,34 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { bearerToken } from "../auth.ts";
 import type { ItemType, ShelfItem, Topic } from "../../generated/types.ts";
 import { ShelfError, type Actor, type Filters, type Shelf } from "../../store/index.ts";
-import { RateLimit } from "../rate.ts";
-import { PendingReviews } from "./pending.ts";
+import { callerOf, RateLimit } from "../rate.ts";
+import { PendingReviews, UNDO_MS } from "./pending.ts";
 import { KIT_CSS } from "./kit-css.ts";
 import { safeHref } from "./html.ts";
-import { typedPage, frameDocument, FRAME_CSP } from "./typed.ts";
-import { reportPage, signinPage, shelfPage, TABS, type PageTab, type ProposalView, type Tab } from "./render.ts";
+import { typedPage, frameDocument, FRAME_CSP, pagePreviews } from "./typed.ts";
+import { reportPage, signinPage } from "./render.ts";
+import { Library, type AllState, type Show, type TrailOnly, type View } from "./library.ts";
+import { libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
+import { AgentsReader } from "./agents.ts";
+import type { MentionQueue } from "../../tools/index.ts";
+import { itemUses, migrateCitations, setItemLife } from "../citations.ts";
 import { newToken, sameToken, Sessions, SESSION_MS, type Session } from "./sessions.ts";
 
 export const COOKIE = "tabor_session";
 const PRE_COOKIE = "tabor_pre";
-const PAGE_SIZE = 50;
 export const REVIEW_MAX = 100;
 /** Sign-in tries a minute, for the whole server: one owner, so a guesser is slowed for everyone. */
 const SIGNIN_PER_MINUTE = 10;
 const WRITES_PER_MINUTE = 300;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const HANDLE = /^[a-z][a-z0-9-]{1,31}$/;
+/** A hand or a take back carries at most this many items: the hand form shows twelve. */
+const HAND_MAX = 20;
 const PLATFORMS = ["x.com", "youtube.com", "github.com", "instagram.com", "threads.com", "tiktok.com", "shelf"];
 
-import { existsSync } from 'node:fs';
-import { connectLine, home } from '../../setup/config.ts';
-import { join } from 'node:path';
+import { existsSync } from "node:fs";
+import { connectLine, home } from "../../setup/config.ts";
+import { join } from "node:path";
 
 interface PageDeps {
   setup?: { agentKeyFile: string; storage: string; publicUrl?: string | undefined } | undefined;
@@ -61,6 +72,56 @@ interface PageDeps {
   basePath?: string | undefined;
   /** A ticket's Hive page with {key} for the key (TABOR_TICKET_URL): a page links its ticket there; unset, it's text. */
   ticketUrl?: string | undefined;
+  /** The mention queue (spec part 5): a handoff from the page tells the agent once its undo window has passed. */
+  mentions?: MentionQueue | undefined;
+}
+
+const DAY_MS = 86_400_000;
+
+const SHOWS: readonly Show[] = ["all", "new", "again", "unused", "done"];
+const ONLY: readonly TrailOnly[] = ["", "save", "use", "janitor"];
+const PROJECT = /^[A-Z][A-Z0-9]{0,15}$/;
+
+/** The page's place from its query: the view, and its own query (without the open item) for links back to it. The old
+ *  tabs still land: ?tab=review is the new saves, shelf is what's kept, tossed is tossed, boards is home. */
+export function parseView(q: Record<string, string>): { view: View; viewQ: Q } {
+  const text = (v: string | undefined, max: number) => (v ?? "").trim().slice(0, max);
+  const board = text(q.board, 26);
+  const tabState: Record<string, AllState> = { review: "suggested", shelf: "kept", tossed: "tossed" };
+  if (ULID.test(board)) {
+    const show = SHOWS.includes(q.show as Show) ? q.show as Show : "all";
+    const topic = text(q.topic, 32);
+    return { view: { kind: "board", board, show, topic }, viewQ: { board, show: show === "all" ? undefined : show, topic: topic || undefined } };
+  }
+  // A search, a filter or an old tab link opens the everything view.
+  if (q.view === "all" || q.q || q.saver || q.type || q.source || q.state || (q.tab && q.tab in tabState)) {
+    const state: AllState = q.state === "suggested" || q.state === "kept" || q.state === "tossed" ? q.state : q.state === undefined && q.tab ? tabState[q.tab] ?? "" : "";
+    const v = { kind: "all" as const, state, q: text(q.q, 500), topic: text(q.topic, 32), saver: text(q.saver, 32), type: text(q.type, 32), source: text(q.source, 100) };
+    return { view: v, viewQ: { view: "all", state: state || undefined, q: v.q || undefined, topic: v.topic || undefined, saver: v.saver || undefined, type: v.type || undefined, source: v.source || undefined } };
+  }
+  const project = text(q.project, 16);
+  if (PROJECT.test(project)) return { view: { kind: "project", project }, viewQ: { project } };
+  // The Agents view (part 17): Team, Handoffs, an agent's page; hand=1 opens the hand form on any of them.
+  const hand = q.hand === "1";
+  const agent = text(q.agent, 32);
+  if (HANDLE.test(agent)) return { view: { kind: "agent", agent, hand }, viewQ: { agent } };
+  if (q.view === "agents") return { view: { kind: "agents", hand }, viewQ: { view: "agents" } };
+  if (q.view === "handoffs") {
+    const more = q.more === "used";
+    return { view: { kind: "handoffs", more, hand }, viewQ: { view: "handoffs", more: more ? "used" : undefined } };
+  }
+  if (q.view === "projects") return { view: { kind: "projects" }, viewQ: { view: "projects" } };
+  if (q.view === "trail") {
+    const only = ONLY.includes(q.only as TrailOnly) ? q.only as TrailOnly : "";
+    const days = q.days === "30" ? 30 : 7;
+    return { view: { kind: "trail", only, days }, viewQ: { view: "trail", only: only || undefined, days: days === 30 ? "30" : undefined } };
+  }
+  // A stale answer comes back to the janitor's view, which shows the newest set.
+  if (q.view === "janitor" || q.proposal === "stale" || (q.tab === "boards" && q.archived === "1")) {
+    const archived = q.archived === "1";
+    return { view: { kind: "janitor", archived }, viewQ: { view: "janitor", archived: archived ? "1" : undefined } };
+  }
+  return { view: { kind: "home" }, viewQ: {} };
 }
 
 /** A base path is "" (the root) or "/seg[/seg...]": a leading slash, no trailing one, plain URL-safe segments. */
@@ -74,7 +135,7 @@ export function checkBasePath(raw: string | undefined): string {
 }
 
 /** The page's CSP. A page (APP-72) may also load its own listed images: each by its exact origin and path. */
-const cspWith = (images: readonly string[] = [], clips: readonly string[] = []) => [
+export const cspWith = (images: readonly string[] = [], clips: readonly string[] = []) => [
   "default-src 'self'", "script-src 'self'", "style-src 'self'", ["img-src 'self' data:", ...images].join(" "), "connect-src 'self'",
   ["media-src 'self'", ...clips].join(" "), "font-src 'self'", "form-action 'self'", "frame-ancestors 'none'", "frame-src 'self'", "base-uri 'none'", "object-src 'none'",
 ].join("; ");
@@ -143,7 +204,59 @@ function safeBack(v: unknown, base: string): string {
   return typeof v === "string" && /^\/(?![/\\])[^\s]*$/.test(v) && v.length < 2000 && v.startsWith(home) ? v : home;
 }
 
-export type Page = Hono & { pending: PendingReviews; sessions: Sessions; shutdown: () => number };
+/** What a no-script form says when it comes back (spec parts 7 and 17): one fixed line per outcome, carried as
+ *  ?said=<code> on the 303 back, so no text from the request is ever shown. An ok line is a status; the rest are
+ *  refusals, shown as the page's notice. The mark is one-time: the page's own forms come back without it. */
+const SAID = {
+  handed: { ok: true, text: "Handed on." },
+  "already-handed": { ok: true, text: "Already handed to them." },
+  "taken-back": { ok: true, text: "Taken back." },
+  "already-told": { ok: true, text: "Taken back, but they had already been told about it." },
+  read: { ok: true, text: "Marked as read." },
+  "life-failed": { ok: false, text: "Couldn't change how it's used. Try again." },
+  "file-failed": { ok: false, text: "Couldn't add it to that board. Try again." },
+  "unfile-failed": { ok: false, text: "Couldn't take it off that board. Try again." },
+  "visibility-failed": { ok: false, text: "Couldn't change who can see it. Try again." },
+  "page-saved": { ok: true, text: "Saved to your shelf." },
+  "page-removed": { ok: true, text: "Removed from your shelf. The page and its uses are still here." },
+  "reference-failed": { ok: false, text: "Couldn't change whether it's on your shelf. Try again." },
+  "review-gone": { ok: false, text: "Couldn't do that: it may be gone already. Reload and try again." },
+  "pick-items": { ok: false, text: "Pick something to hand on." },
+  "pick-agent": { ok: false, text: "Pick who to hand it to." },
+  "not-agent": { ok: false, text: "Hand it to one of your agents." },
+  "cant-read": { ok: false, text: "Agents can't read a private or tossed item, so it can't be handed on." },
+  "no-handoff": { ok: false, text: "Couldn't find that handoff." },
+  "item-gone": { ok: false, text: "That item isn't on the shelf any more." },
+  "picked-up": { ok: false, text: "They've already picked it up, so it stays with them." },
+  "intake-undone": { ok: true, text: "Undone. The original is still available." },
+  "intake-stale": { ok: false, text: "This save has changed or was already undone. Check the latest entry." },
+  failed: { ok: false, text: "That didn't go through. Try again." },
+} as const;
+type Said = keyof typeof SAID;
+
+/** The page to go back to, with what the form said. */
+function backWith(v: unknown, base: string, said: Said): string {
+  const back = new URL(safeBack(v, base), "http://x");
+  back.searchParams.set("said", said);
+  return back.pathname + back.search;
+}
+
+/** The page's own path and query for its forms to come back to, without the one-time ?said= mark. */
+function backOf(c: Context): string {
+  const u = new URL(c.req.url);
+  u.searchParams.delete("said");
+  return c.req.path + (u.search || "");
+}
+
+/** What the page lends the OAuth routes (src/server/oauth/): its sessions, its write guard (Origin, session, CSRF and the
+ *  write limit) and its security headers. */
+export type Page = Hono & {
+  pending: PendingReviews;
+  sessions: Sessions;
+  shutdown: () => number;
+  guard: (c: Context) => Promise<{ s: Session; json: boolean; fields: Record<string, unknown> } | Response>;
+  headers: (c: Context, csp?: string) => void;
+};
 
 export function createPage(deps: PageDeps): Page {
   const app = new Hono();
@@ -157,6 +270,8 @@ export function createPage(deps: PageDeps): Page {
   // Every page line carries its own time ("at", ISO, from now()), so review speed (APP-28 proof 3) can be read from a
   // log taken without docker's --timestamps. A review line's time is its commit, UNDO_MS after his click.
   const log = (line: Record<string, unknown>) => write(typeof line.kind === "string" && line.kind.startsWith("shelf_page") ? { ...line, at: new Date(now()).toISOString() } : line);
+  // An item's uses and life live beside the store (citations.ts); the page reads them, so their tables must exist.
+  migrateCitations(shelf.db);
   const sessions = new Sessions(shelf, now);
   // Expired sessions are swept at start (the constructor) and hourly.
   const sweeper = deps.timers === false ? null : setInterval(() => {
@@ -166,6 +281,12 @@ export function createPage(deps: PageDeps): Page {
   const pending = new PendingReviews({ shelf, now, undoMs: deps.undoMs, timers: deps.timers, log });
   const signinFails = new RateLimit(SIGNIN_PER_MINUTE, now);
   const writes = new RateLimit(WRITES_PER_MINUTE, now);
+  /** His automated saves from the last `days` days, newest first; none for anyone but the owner. */
+  const intakeOf = (actor: Actor, days: number): IntakeChange[] => {
+    if (actor.handle !== shelf.ownerHandle) return [];
+    const from = now() - days * DAY_MS;
+    return shelf.intakeChanges(actor).filter((x) => x.needsEvidence || Date.parse(x.at) >= from);
+  };
 
   const secure = (c: Context) => {
     const pub = publicOrigin();
@@ -307,7 +428,7 @@ export function createPage(deps: PageDeps): Page {
       log({ kind: "shelf_page", op: "signin", ok: false, reason: "csrf" });
       return again("The sign-in form expired. Try again.", 403);
     }
-    if (!signinFails.take("signin-check")) {
+    if (!signinFails.take(`signin:${callerOf(c)}`)) {
       log({ kind: "shelf_page", op: "signin", ok: false, reason: "rate" });
       c.header("retry-after", "60");
       return again("Too many tries. Wait a minute.", 429);
@@ -353,69 +474,117 @@ export function createPage(deps: PageDeps): Page {
     // Loading a page ends the undo window: what he sees is the store's.
     pending.flushSession(s);
     const q = c.req.query();
-    const pageTab: PageTab = q.tab === "shelf" || q.tab === "tossed" || q.tab === "boards" ? q.tab : "review";
-    const tab: Tab = pageTab === "boards" ? "shelf" : pageTab;
-    const text = (v: string | undefined, max: number) => (v ?? "").trim().slice(0, max);
-    const filters = { saver: text(q.saver, 32), type: text(q.type, 32), topic: text(q.topic, 32), source: text(q.source, 100).toLowerCase(), board: ULID.test(text(q.board, 26)) ? text(q.board, 26) : "" };
-    const search = text(q.q, 500);
-    const storeFilters: Filters = {
-      state: [TABS[tab].state],
-      ...(filters.board ? { board: filters.board } : {}),
-      ...(HANDLE.test(filters.saver) ? { savedBy: filters.saver } : {}),
-      ...(filters.type ? { type: filters.type as ItemType } : {}),
-      ...(filters.topic ? { topic: filters.topic as Topic } : {}),
-      ...(filters.source ? { source: filters.source } : {}),
-    };
-    let items: ShelfItem[] = [];
-    let total = 0;
-    let notice: string | undefined;
-    let meaningUnavailable = false;
+    const { view, viewQ } = parseView(q);
+    const openId = ULID.test(q.item ?? "") ? q.item! : undefined;
+    const said = Object.hasOwn(SAID, q.said ?? "") ? SAID[q.said as Said] : undefined;
+    let notice: string | undefined = q.proposal === "stale" ? "That board set changed before your answer reached the shelf, so nothing was decided. Here is the newest."
+      : said && !said.ok ? said.text : undefined;
     try {
-      const count = (t: Tab) => shelf.recent({ actor: s.actor, state: [TABS[t].state], limit: 1 }).total;
-      const current = shelf.listBoards({ actor: s.actor });
-      const counts = { review: count("review"), shelf: count("shelf"), tossed: count("tossed"), boards: current.length };
-      // The pending board set, newest, as one card on every tab (spec part 10).
-      const pendingP = shelf.listProposals({ actor: s.actor, state: ["pending"], limit: 1 })[0];
-      const proposal: ProposalView | undefined = pendingP
-        ? { proposal: pendingP, examples: shelf.proposalExamples({ actor: s.actor, id: pendingP.id }), current: current.length }
-        : undefined;
-      const showArchived = q.archived === "1";
+      const lib = new Library(shelf, s.actor);
+      const rail = lib.rail();
+      const agents = new AgentsReader(shelf, s.actor, now(), lib);
+      const waiting = agents.waiting();
+      const ctx: Ctx = {
+        mediaBases: [new URL(c.req.url).origin + base, ...(deps.setup?.publicUrl ? [deps.setup.publicUrl] : [])],
+        base, csrf: s.csrf, now: now(), owner: shelf.ownerHandle, back: backOf(c), q: viewQ, rail,
+        status: said?.ok ? said.text : undefined,
+        ticketHref: (t) => ticketHref(deps.ticketUrl, t),
+        agents: agents.handles().map((a) => ({ ...a, waiting: waiting.get(a.handle) ?? 0 })),
+      };
+      const handForm = (to?: string) => ({ to, items: agents.handable(), targets: agents.handTargets() });
+      let shown: View = view;
+      let main: Main;
+      const homeMain = (): Main => ({ kind: "home", data: {
+        newCovers: lib.covers("suggested"), keptCovers: lib.covers("kept"), lately: lib.trail(7, now()).slice(0, 5),
+        firstRun: Number(shelf.db.prepare("SELECT count(*) n FROM items").get()!.n) === 0 ? (() => {
+          const file = deps.setup?.agentKeyFile ?? join(home(), "agent.key");
+          return { command: existsSync(file) ? connectLine(deps.setup?.publicUrl ?? new URL(c.req.url).origin + base, file) : undefined,
+            storage: deps.setup?.storage ?? "Your shelf is ready for notes, links and media." };
+        })() : undefined,
+        digestFailures: (() => {
+          const jobs = shelf.digestJobs(s.actor, "failed");
+          if (jobs.length) lib.getMany(jobs.map((j) => j.itemId));
+          return jobs.map((j) => {
+            const item = lib.get(j.itemId);
+            return { itemId: j.itemId, label: item?.title ?? item?.url ?? j.itemId };
+          });
+        })(),
+        changes: lib.changes(rail.proposal, rail.boards),
+        intake: intakeOf(s.actor, 7),
+      } });
       try {
-        if (pageTab === "boards") {
-          // No items on the Boards tab.
-        } else if (search) {
-          const r = await shelf.search({ actor: s.actor, q: search, mode: "hybrid", limit: PAGE_SIZE, ...storeFilters });
-          items = r.hits.map((h) => h.item);
-          total = r.total;
-          meaningUnavailable = !!r.meaningUnavailable;
-        } else {
-          const r = shelf.recent({ actor: s.actor, limit: PAGE_SIZE, ...storeFilters });
-          items = r.items;
-          total = r.total;
+        switch (view.kind) {
+          case "board": main = { kind: "board", view, data: lib.board(view) }; break;
+          case "all": {
+            const filters: Filters = {
+              ...(HANDLE.test(view.saver) ? { savedBy: view.saver } : {}),
+              ...(view.type ? { type: view.type as ItemType } : {}),
+              ...(view.topic ? { topic: view.topic as Topic } : {}),
+              ...(view.source ? { source: view.source.toLowerCase() } : {}),
+            };
+            const data = await lib.all(view, filters);
+            const savers = [...new Set([shelf.ownerHandle, ...shelf.listKeys().filter((k) => !k.revokedAt && !k.scopes.every((x) => x === "shelf:enrich")).map((k) => k.handle)])].sort();
+            const sources = [...new Set([...PLATFORMS, ...data.items.flatMap((i) => [i.classifiers?.source, ...i.savers.map((x) => x.source)]).filter((x): x is string => !!x)])].sort();
+            // The type filter offers only the types something on the shelf has (and the one chosen), never an empty one.
+            const held = new Set((shelf.db.prepare("SELECT DISTINCT cls_type t FROM items WHERE cls_type IS NOT NULL").all() as Array<{ t: string }>).map((r) => r.t));
+            if (view.type) held.add(view.type);
+            const types = (Object.keys(TYPE_NAMES) as ItemType[]).filter((t) => held.has(t));
+            main = { kind: "all", view, data, extras: { savers, types, sources } };
+            break;
+          }
+          case "projects": main = { kind: "projects", data: rail.projects }; break;
+          case "project": main = { kind: "project", data: lib.project(view.project, rail.boards) }; break;
+          case "trail": main = { kind: "trail", only: view.only, days: view.days, data: lib.trail(view.days, now(), view.only), intake: intakeOf(s.actor, view.days) }; break;
+          case "janitor": main = { kind: "janitor", data: lib.janitor(view.archived, rail.proposal, rail.boards), archived: view.archived }; break;
+          case "agents": main = { kind: "agents", team: agents.team(), handoffs: agents.recentHandoffs(), hand: view.hand ? handForm() : null }; break;
+          case "handoffs": main = { kind: "handoffs", handoffs: agents.recentHandoffs(), more: view.more, hand: view.hand ? handForm() : null }; break;
+          case "agent": {
+            const a = ctx.agents.find((x) => x.handle === view.agent);
+            if (!a) throw new ShelfError("not-found", "no such agent");
+            main = { kind: "agent", data: agents.agent(a.handle, a.janitor), hand: view.hand ? handForm(a.handle) : null };
+            break;
+          }
+          default: main = homeMain();
         }
       } catch (err) {
         if (!(err instanceof ShelfError) || err.code === "forbidden") throw err;
-        notice = `That search or filter didn't work: ${err.message}.`;
+        // His words on the page; the store's own reason goes to the log.
+        log({ kind: "shelf_page", op: "view", ok: false, reason: err.code, detail: err.message });
+        notice = err.code === "not-found" ? (view.kind === "agent" ? "No agent by that handle has saved, been tagged or used anything." : "That board isn't on the shelf, or isn't one you can open.") : "Couldn't search with those filters. Clear them and try again.";
+        if (view.kind === "all") main = { kind: "all", view, data: { items: [], total: 0, lives: new Map(), counts: { all: 0, new: 0, again: 0, unused: 0, done: 0 }, topics: [], projects: [] }, extras: { savers: [], types: [], sources: [] } };
+        else { shown = { kind: "home" }; ctx.q = {}; main = homeMain(); }
       }
-      const savers = [...new Set([shelf.ownerHandle, ...shelf.listKeys().filter((k) => !k.revokedAt && !k.scopes.every((x) => x === "shelf:enrich")).map((k) => k.handle)])].sort();
-      const sources = [...new Set([...PLATFORMS, ...items.flatMap((i) => [i.classifiers?.source, ...i.savers.map((x) => x.source)]).filter((x): x is string => !!x)])].sort();
-      const back = c.req.path + (new URL(c.req.url).search || "");
-      const boards = pageTab === "boards" ? (showArchived ? shelf.listBoards({ actor: s.actor, includeArchived: true }) : current) : undefined;
-      const boardOptions = current.map((b) => ({ id: b.id, name: b.name }));
-      const flash = q.proposal === "stale" ? "That board set changed before your answer reached the shelf, so nothing was decided. Here is the newest." : undefined;
-      return html(c, shelfPage({
-        tab: pageTab, q: search, filters, items, total, counts, savers, sources, csrf: s.csrf, now: now(), back, base, notice: notice ?? flash, meaningUnavailable,
-        boards, boardOptions, showArchived, proposal,
-        firstRun: Number(shelf.db.prepare('SELECT count(*) n FROM items').get()!.n) === 0 ? (() => {
-          const file = deps.setup?.agentKeyFile ?? join(home(), 'agent.key');
-          return { command: existsSync(file) ? connectLine(deps.setup?.publicUrl ?? new URL(c.req.url).origin + base, file) : undefined,
-            storage: deps.setup?.storage ?? 'Your shelf is ready for notes, links and media.' };
-        })() : undefined,
-        digestFailures: shelf.digestJobs(s.actor, "failed").map((j) => {
-          const item = shelf.get({ actor: s.actor, id: j.itemId });
-          return { ...j, label: item?.title ?? item?.url ?? j.itemId };
-        }),
-      }));
+      const open = openId ? lib.detail(openId) : null;
+      if (open) open.handoffs = agents.handoffsForItem(open.item.id);
+      if (openId && !open) notice ??= "That item isn't on the shelf, or isn't one you can open.";
+      const cards = main.kind === "all" || main.kind === "board" ? main.data.items
+        : main.kind === "agent" ? main.data.found
+        : main.kind === "project" ? [...main.data.again, ...main.data.done, ...main.data.other]
+        : main.kind === "home" ? main.data.keptCovers : [];
+      const ids = [...new Set([...cards, ...(open ? [open.item] : [])].filter(i => i.kind !== "link").map(i => i.id))];
+      const articles = new Map<string, ArticleView>();
+      for (let i = 0; i < ids.length; i += 500) {
+        for (const [id, article] of articleViews(shelf, s.actor, ids.slice(i, i + 500))) articles.set(id, article);
+      }
+      ctx.articles = articles;
+      const extraItems: ShelfItem[] = [
+        ...rail.boards.flatMap((b) => b.covers),
+        ...rail.projects.flatMap((p) => p.covers),
+        ...(main.kind === "home" ? [...main.data.newCovers, ...main.data.lately.flatMap((e) => e.items)] : []),
+        ...(main.kind === "project" ? main.data.works.flatMap((w) => w.items) : []),
+        ...(main.kind === "trail" ? main.data.flatMap((e) => e.items) : []),
+        ...(main.kind === "janitor" ? main.data.examples.flat() : []),
+        ...(main.kind === "agents" || main.kind === "handoffs" ? main.handoffs.map((h) => h.item) : []),
+        ...(main.kind === "agent" ? [...main.data.handedTo.map((h) => h.item), ...main.data.passedOn.map((h) => h.item), ...main.data.works.flatMap((w) => w.items), ...main.data.knows.map((k) => k.item)] : []),
+      ];
+      const pageIds = [...new Set([...cards, ...(open ? [open.item] : []), ...extraItems].filter((i) => i.kind === "page").map((i) => i.id))];
+      ctx.pages = pagePreviews(shelf, pageIds, ctx.mediaBases);
+      if (open && !articles.has(open.item.id)) {
+        ctx.notes = workNotes(shelf, s.actor, open.item.id);
+        ctx.staleArticle = staleArticles(shelf, s.actor, [open.item.id]).has(open.item.id);
+      }
+      ctx.notice = notice;
+      return html(c, libraryPage(ctx, shown, main, open));
     } catch (err) {
       if (err instanceof ShelfError && err.code === "forbidden") {
         // The key was revoked since sign-in: the session ends with it.
@@ -460,13 +629,77 @@ export function createPage(deps: PageDeps): Page {
       throw err;
     }
     if (!item || item.kind !== "page") return missing();
-    const images = (item.images ?? []).map(imageSource).filter((x): x is string => !!x);
     const record = shelf.getPage({ actor: s.actor, id });
+    const figures = record?.doc?.type === "research" ? record.doc.body.figures?.map((f) => f.image)
+      : record?.doc?.type === "concept" && record.doc.body.figure.image ? [record.doc.body.figure.image] : undefined;
+    const images = (figures ?? item.images ?? []).map(imageSource).filter((x): x is string => !!x);
     const clip = record?.doc?.type === "concept" ? record.doc.body.figure.clip : undefined;
     const clipSource = typeof clip === "string" ? imageSource(clip) : null;
     security(c, cspWith(images, clipSource ? [clipSource] : []));
-    if (record?.doc) return c.html(typedPage(record, base, record.ticket ? ticketHref(deps.ticketUrl, record.ticket) : null));
-    return c.html(reportPage({ base, now: now(), item, ticketHref: item.ticket ? ticketHref(deps.ticketUrl, item.ticket) : null }));
+    const article = articleViews(shelf, s.actor, [id]).get(id);
+    const notes = article ? [] : workNotes(shelf, s.actor, id);
+    // An earlier write-up no longer matches the original: say so in one line, never show its words (APP-144).
+    const stale = !article && staleArticles(shelf, s.actor, [id]).has(id);
+    if (record?.doc) {
+      const q = c.req.query();
+      const research = record.doc.type === "research" ? (() => {
+        const u = itemUses(shelf, s.actor, id);
+        return { chosen: shelf.isPageReference({ actor: s.actor, id }), boards: (item.boards ?? []).map((b) => ({ id: b.id, name: b.name })), uses: u.uses ?? [], total: u.total ?? 0 };
+      })() : undefined;
+      return c.html(typedPage(record, base, record.ticket ? ticketHref(deps.ticketUrl, record.ticket) : null, {
+        csrf: s.csrf, back: safeBack(q.back, base), said: Object.hasOwn(SAID, q.said ?? "") ? SAID[q.said as Said] : undefined,
+        article, stale, notes, research, owner: shelf.ownerHandle, ticketHref: (t) => ticketHref(deps.ticketUrl, t),
+      }));
+    }
+    return c.html(reportPage({ base, now: now(), item, article, stale, notes, owner: shelf.ownerHandle, ticketHref: item.ticket ? ticketHref(deps.ticketUrl, item.ticket) : null }));
+  });
+
+  // A research page on or off his shelf (APP-121): his explicit pick, never its visibility. Idempotent both ways; a form
+  // always comes back to this page, with only its checked way back and a fixed line.
+  app.post(at("/p/:id/reference"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const id = c.req.param("id") ?? "";
+    const action = g.fields.action;
+    if (!ULID.test(id)) return c.json(errBody("invalid", "id: a page id"), 400);
+    if (action !== "save" && action !== "remove") return c.json(errBody("invalid", "action: save or remove"), 400);
+    const here = (said: Said) => {
+      const u = new URL(at(`/p/${id}`), "http://x");
+      const back = safeBack(g.fields.back, base);
+      if (back !== at("/")) u.searchParams.set("back", back);
+      u.searchParams.set("said", said);
+      return u.pathname + u.search;
+    };
+    try {
+      const r = shelf.setPageReference({ actor: g.s.actor, id, enabled: action === "save" });
+      log({ kind: "shelf_page", op: "page-reference", key: g.s.actor.keyName, ok: true });
+      return g.json ? c.json(r) : c.redirect(here(action === "save" ? "page-saved" : "page-removed"), 303);
+    } catch (err) {
+      log({ kind: "shelf_page", op: "page-reference", key: g.s.actor.keyName, ok: false, reason: err instanceof ShelfError ? err.code : "internal" });
+      if (!g.json && err instanceof ShelfError) return c.redirect(here("reference-failed"), 303);
+      return shelfError(c, err);
+    }
+  });
+
+  // ---------------------------------------------------------------- automated saves (APP-140)
+
+  // Undo one automated save from the Trail's change report: owner only, the store's undoIntake. It takes back the add and
+  // never deletes an original. A change already undone or gone answers {changed: false}; a form says so in a fixed line.
+  app.post(at("/intake/undo"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const { id } = g.fields;
+    if (typeof id !== "string" || !ULID.test(id)) return g.json ? c.json(errBody("invalid", "id: a change id"), 400) : c.redirect(backWith(g.fields.back, base, "intake-stale"), 303);
+    if (g.s.actor.handle !== shelf.ownerHandle) return c.json(errBody("forbidden", "only the owner can undo an automated save"), 403);
+    return written(c, g, "intake-undo", () => {
+      try {
+        return { id, changed: shelf.undoIntake(g.s.actor, id).changed };
+      } catch (err) {
+        // Gone or moved on since the page was drawn: stale, not a failure.
+        if (err instanceof ShelfError && (err.code === "not-found" || err.code === "conflict")) return { id, changed: false };
+        throw err;
+      }
+    }, { fragment: (r) => r.changed ? "#ic-" + id : "", ok: (r) => (r.changed ? "intake-undone" : "intake-stale"), failed: "failed" });
   });
 
   // ---------------------------------------------------------------- review, undo, visibility
@@ -480,8 +713,9 @@ export function createPage(deps: PageDeps): Page {
     if (!ids.every((id) => typeof id === "string" && ULID.test(id)) || new Set(ids).size !== ids.length) return c.json(errBody("invalid", "ids: distinct item ids"), 400);
     const r = pending.add(g.s, ids as string[], action);
     if (!g.json) {
+      const gone = (ids as string[]).some((id) => !shelf.db.prepare("SELECT 1 FROM items WHERE id = ?").get(id));
       pending.flushSession(g.s);
-      return c.redirect(safeBack(g.fields.back, base), 303);
+      return c.redirect(gone ? backWith(g.fields.back, base, "review-gone") : safeBack(g.fields.back, base), 303);
     }
     return c.json({ token: r.token, ids, action, undoMs: r.undoMs });
   });
@@ -503,15 +737,55 @@ export function createPage(deps: PageDeps): Page {
     if (g instanceof Response) return g;
     const { id, visibility } = g.fields;
     if (typeof id !== "string" || !ULID.test(id)) return c.json(errBody("invalid", "id: an item id"), 400);
-    try {
+    return written(c, g, "visibility", () => {
       const r = shelf.setVisibility({ actor: g.s.actor, id, visibility: visibility as "shared" | "private" });
-      log({ kind: "shelf_page", op: "visibility", key: g.s.actor.keyName, ok: true });
-      if (!g.json) return c.redirect(safeBack(g.fields.back, base), 303);
-      return c.json({ id, visibility: r.item.visibility, changed: r.changed });
+      return { id, visibility: r.item.visibility, changed: r.changed };
+    }, { failed: "visibility-failed" });
+  });
+
+  // ---------------------------------------------------------------- an item's life and its boards (the library)
+
+  /** Runs one write: logs it, then JSON gets the store's answer and a form goes back, with `says.ok`'s line when there
+   *  is one. A form the store refuses goes back too, with the line for its code (`says.no`) or `says.failed`, so the page
+   *  says so in his words; the store's reason goes only to the log. */
+  const written = <R extends object>(c: Context, g: { s: Session; json: boolean; fields: Record<string, unknown> }, op: string, run: () => R,
+    says: { fragment?: (r: R) => string; ok?: (r: R) => Said; no?: Partial<Record<string, Said>>; failed: Said }) => {
+    try {
+      const r = run();
+      log({ kind: "shelf_page", op, key: g.s.actor.keyName, ok: true });
+      if (!g.json) return c.redirect(says.ok ? backWith(g.fields.back, base, says.ok(r)) + (says.fragment?.(r) ?? "") : safeBack(g.fields.back, base), 303);
+      return c.json(r);
     } catch (err) {
+      log({ kind: "shelf_page", op, key: g.s.actor.keyName, ok: false, reason: err instanceof ShelfError ? err.code : "internal" });
+      if (!g.json && err instanceof ShelfError) return c.redirect(backWith(g.fields.back, base, says.no?.[err.code] ?? says.failed), 303);
       return shelfError(c, err);
     }
+  };
+
+  app.post(at("/life"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const { id, life } = g.fields;
+    if (typeof id !== "string" || !ULID.test(id)) return c.json(errBody("invalid", "id: an item id"), 400);
+    if (life !== "one-off" && life !== "resource" && life !== "derived") return c.json(errBody("invalid", "life: one-off, resource or derived"), 400);
+    return written(c, g, "life", () => setItemLife(shelf, g.s.actor, id, life, () => new Date(now())), { failed: "life-failed" });
   });
+
+  for (const op of ["file", "unfile"] as const) {
+    app.post(at(`/${op}`), pageLimit, async (c) => {
+      const g = await guardWrite(c);
+      if (g instanceof Response) return g;
+      const { id, board } = g.fields;
+      if (typeof id !== "string" || !ULID.test(id)) return c.json(errBody("invalid", "id: an item id"), 400);
+      if (typeof board !== "string" || !ULID.test(board)) return c.json(errBody("invalid", "board: a board id"), 400);
+      return written(c, g, op, () => {
+        const r = (op === "file" ? shelf.fileItems : shelf.unfileItems).call(shelf, { actor: g.s.actor, board, itemIds: [id] });
+        // A form gets the same answer the script gives: a skip other than "already there" is a refusal.
+        if (!g.json && r.skipped.some((k) => k.reason !== (op === "file" ? "already-filed" : "not-filed"))) throw new ShelfError("invalid", "skipped");
+        return r;
+      }, { failed: `${op}-failed` });
+    });
+  }
 
   // ---------------------------------------------------------------- board set proposals (spec part 10)
 
@@ -538,11 +812,104 @@ export function createPage(deps: PageDeps): Page {
     }
   });
 
+  // ---------------------------------------------------------------- handoffs (spec part 17)
+
+  /** The ids and handle of a hand or a take back: 1 to 20 item ids, and a handle that isn't his own. A hand goes only
+   *  to an agent the shelf already knows, never the janitor (`targets`); a take back may name any handle. */
+  const handArgs = (f: Record<string, unknown>, targets?: readonly string[]): { ids: string[]; handle: string } | { said: Said; message: string } => {
+    const ids = f.ids === undefined ? [] : Array.isArray(f.ids) ? f.ids : [f.ids];
+    if (!ids.length) return { said: "pick-items", message: SAID["pick-items"].text };
+    if (ids.length > HAND_MAX || !ids.every((id) => typeof id === "string" && ULID.test(id)) || new Set(ids).size !== ids.length) return { said: "pick-items", message: `Pick 1 to ${HAND_MAX} items to hand on.` };
+    if (f.handle === undefined || f.handle === "") return { said: "pick-agent", message: SAID["pick-agent"].text };
+    if (typeof f.handle !== "string" || !HANDLE.test(f.handle) || f.handle === shelf.ownerHandle || (targets && !targets.includes(f.handle))) {
+      return { said: "not-agent", message: SAID["not-agent"].text };
+    }
+    return { ids: ids as string[], handle: f.handle };
+  };
+  /** A handoff's mention waits out the undo window, so a take back before it is sent sends nothing. */
+  const handKey = (id: string, handle: string) => `hand:${id}:${handle}`;
+
+  /** A hand or take back's session and arguments, or the refusal: JSON for the script, a 303 back with a line for a form. */
+  const guardHand = async (c: Context, hand: boolean) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const a = handArgs(g.fields, hand ? new AgentsReader(shelf, g.s.actor, now(), new Library(shelf, g.s.actor)).handTargets() : undefined);
+    if ("said" in a) return g.json ? c.json(errBody("invalid", a.message), 400) : c.redirect(backWith(g.fields.back, base, a.said), 303);
+    return { g, a };
+  };
+
+  app.post(at("/hand"), pageLimit, async (c) => {
+    const h = await guardHand(c, true);
+    if (h instanceof Response) return h;
+    const { g, a } = h;
+    const note = typeof g.fields.note === "string" && g.fields.note.trim() ? g.fields.note.trim() : undefined;
+    const undoMs = deps.undoMs ?? UNDO_MS;
+    return written(c, g, "hand", () => {
+      // Private stays private: an agent can't read a private or tossed item, so it can't be handed one.
+      for (const id of a.ids) {
+        const item = shelf.get({ actor: g.s.actor, id });
+        if (!item) throw new ShelfError("not-found", "Couldn't find that item.");
+        if (item.visibility !== "shared" || item.state === "tossed" || item.kind === "page") throw new ShelfError("invalid", SAID["cant-read"].text);
+      }
+      const handed = a.ids.map((id) => {
+        const r = shelf.tag({ actor: g.s.actor, id, handles: [a.handle], ...(note ? { note } : {}) });
+        if (r.added.length && deps.mentions) {
+          deps.mentions.queue({ itemId: id, itemTitle: r.item.title, handles: r.added, taggedBy: g.s.actor.handle, note, idemKey: `${handKey(id, a.handle)}:${now()}`, notBefore: now() + undoMs + 1000 });
+        }
+        // When this tag was made, so an undo takes back this handoff and never an older one of the same item.
+        const tagAt = (shelf.db.prepare("SELECT g.at FROM tags g JOIN items i ON i.seq = g.item_seq WHERE i.id = ? AND g.by = ? AND g.handle = ?").get(id, g.s.actor.handle, a.handle) as { at?: string } | undefined)?.at;
+        return { id, added: r.added.length > 0, ...(r.added.length && tagAt ? { at: tagAt } : {}) };
+      });
+      return { handle: a.handle, handed, undoMs };
+    }, { ok: (r) => (r.handed.some((x) => x.added) ? "handed" : "already-handed"), no: { "not-found": "item-gone", invalid: "cant-read" }, failed: "failed" });
+  });
+
+  app.post(at("/hand/back"), pageLimit, async (c) => {
+    const h = await guardHand(c, false);
+    if (h instanceof Response) return h;
+    const { g, a } = h;
+    return written(c, g, "take-back", () => ({
+      handle: a.handle,
+      takenBack: a.ids.map((id, i) => {
+        const ats = Array.isArray(g.fields.at) ? g.fields.at : g.fields.at === undefined ? [] : [g.fields.at];
+        const at = typeof ats[i] === "string" && ats[i] ? (ats[i] as string) : undefined;
+        const r = shelf.takeBack({ actor: g.s.actor, id, handle: a.handle, ...(at ? { at } : {}) });
+        if (!r.removed) return { id, removed: false };
+        // Its mention is dropped if it hasn't gone out; one already sent (or going out now) can't be unsent.
+        deps.mentions?.cancel?.(handKey(id, a.handle));
+        return { id, removed: true, told: deps.mentions?.told?.(handKey(id, a.handle)) ?? false };
+      }),
+    }), {
+      ok: (r) => (!r.takenBack.some((x) => x.removed) ? "no-handoff" : r.takenBack.some((x) => x.told) ? "already-told" : "taken-back"),
+      no: { "not-found": "no-handoff", conflict: "picked-up" }, failed: "failed",
+    });
+  });
+
+  app.post(at("/pickup"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const { id } = g.fields;
+    if (typeof id !== "string" || !ULID.test(id)) return g.json ? c.json(errBody("invalid", SAID["no-handoff"].text), 400) : c.redirect(backWith(g.fields.back, base, "no-handoff"), 303);
+    return written(c, g, "pickup", () => {
+      const r = shelf.pickUp({ actor: g.s.actor, id, via: "owner" });
+      if (!r) throw new ShelfError("not-found", SAID["no-handoff"].text);
+      return r;
+    }, { ok: (r) => (r.pickedUp ? "read" : "no-handoff"), no: { "not-found": "no-handoff" }, failed: "failed" });
+  });
+
+  app.post(at("/pickup/undo"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    const { id, at: when } = g.fields;
+    if (typeof id !== "string" || !ULID.test(id) || typeof when !== "string" || when.length > 40) return c.json(errBody("invalid", SAID["no-handoff"].text), 400);
+    return written(c, g, "pickup-undo", () => ({ id, ...shelf.undoPickUp({ actor: g.s.actor, id, at: when }) }), { failed: "failed" });
+  });
+
   /** For SIGTERM: commits every review still waiting (and any made after) and stops the sweep. Answers how many. */
   const shutdown = () => {
     if (sweeper) clearInterval(sweeper);
     return pending.shutdown();
   };
 
-  return Object.assign(app, { pending, sessions, shutdown });
+  return Object.assign(app, { pending, sessions, shutdown, guard: guardWrite, headers: security });
 }

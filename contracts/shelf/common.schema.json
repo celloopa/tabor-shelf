@@ -52,7 +52,7 @@
     },
     "kind": {
       "title": "ItemKind",
-      "description": "link: a saved URL. idea: a bare idea in words, with no URL. page: an agent's written report (Markdown), kept apart from the owner's taste: never in shelf_context, review, boards, enrichment or mentions, and in search or recent only when asked for with kind page.",
+      "description": "A saved link, a short idea or a page. Search includes all readable pages by default. Selecting a research reference also includes it in recent, shelf_context and boards.",
       "enum": [
         "link",
         "idea",
@@ -333,6 +333,67 @@
         "rejected",
         "superseded"
       ]
+    },
+    "itemLife": {
+      "title": "ItemLife",
+      "description": "What an item's uses say about it (APP-103). derived comes from the distinct pieces of work that cited it: none is unused, one is one-off (done), two or more is resource (come back to it); a citation that said again makes it resource from the first. override is the owner's correction, on record with who and when; state is the override when there is one, else derived.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "derived",
+        "works",
+        "again"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "unused",
+            "one-off",
+            "resource"
+          ]
+        },
+        "derived": {
+          "enum": [
+            "unused",
+            "one-off",
+            "resource"
+          ]
+        },
+        "works": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct pieces of work that cited the item."
+        },
+        "again": {
+          "type": "boolean",
+          "description": "Whether any citation said the item is worth using again."
+        },
+        "override": {
+          "title": "ItemLifeOverride",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "by",
+            "at"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "one-off",
+                "resource"
+              ]
+            },
+            "by": {
+              "$ref": "#/$defs/handle"
+            },
+            "at": {
+              "$ref": "#/$defs/timestamp"
+            }
+          }
+        }
+      }
     }
   }
 }

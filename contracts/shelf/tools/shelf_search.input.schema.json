@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_search.input.schema.json",
   "title": "ShelfSearchInput",
-  "description": "Search the shelf by words and by meaning, best match first. Filters only narrow.",
+  "description": "Search all readable links, clips, notes, research evidence, reports, comparisons, concepts and prototypes together. Omit kind for everything. Pages match by words in default hybrid and word modes. Mixed results preview long pages. Use shelf_get to read the full result.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",
@@ -28,7 +28,7 @@
     },
     "kind": {
       "$ref": "../common.schema.json#/$defs/kind",
-      "description": "Only links, only ideas, or only pages. Pages (agents' reports) appear only when asked for this way."
+      "description": "Optional. Narrow to links, ideas or pages. Omit for everything."
     },
     "type": {
       "$ref": "../common.schema.json#/$defs/type",

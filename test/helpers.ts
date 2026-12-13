@@ -83,3 +83,25 @@ export function xVariants(id: string): string[] {
   return out;
 }
 
+
+/** A client for the owner's page app: requests with a cookie, a signed-in session (cookie and CSRF token), and a form
+ *  post that sends the same origin by default. */
+export function pageClient(app: { request: (url: string, init?: RequestInit) => Response | Promise<Response> }, ownerKey: string, origin = "http://localhost") {
+  const req = (path: string, init: RequestInit & { cookie?: string } = {}) => {
+    const headers = new Headers(init.headers);
+    if (init.cookie) headers.set("cookie", init.cookie);
+    return Promise.resolve(app.request(`${origin}${path}`, { ...init, headers }));
+  };
+  const session = async () => {
+    const g = await req("/signin");
+    const pre = /name="pre" value="([^"]+)"/.exec(await g.text())![1]!;
+    const preCookie = g.headers.getSetCookie().find((c) => c.startsWith("tabor_pre="))!.split(";")[0]!;
+    const res = await req("/signin", { method: "POST", cookie: preCookie, headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: new URLSearchParams({ pre, key: ownerKey }).toString() });
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith("tabor_session="))!.split(";")[0]!;
+    const page = await (await req("/", { cookie })).text();
+    return { cookie, csrf: /<meta name="csrf" content="([^"]+)"/.exec(page)![1]! };
+  };
+  const form = (s: { cookie: string }, path: string, fields: Record<string, string>, headers: Record<string, string> = { origin }) =>
+    req(path, { method: "POST", cookie: s.cookie, headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(fields).toString() });
+  return { req, session, form, origin };
+}

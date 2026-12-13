@@ -52,7 +52,7 @@
       "maxLength": 8000
     },
     "body": {
-      "description": "Pages only: the report in Markdown, written by the agent that saved it. Shown as text rendered through an allow-list (headings, lists, tables, code, http(s) links, the page's own images), never as raw HTML.",
+      "description": "A Markdown report or the short answer from a typed page. Use shelf_get for a research page's findings and evidence.",
       "type": "string",
       "minLength": 1,
       "maxLength": 100000
@@ -107,12 +107,22 @@
       }
     },
     "boards": {
-      "description": "The current boards the item is filed in (spec part 10), each {id, name}; only boards the reading key may see. Absent when it is in none. Filed by the janitor agent or on the owner's approval of a board set, never by the tool that describes items.",
+      "description": "The current boards the item is filed in (spec part 10), each {id, name}; only boards the reading key may see. Absent when it is in none. Filed by the janitor agent or on the owner's approval of a board set, never by the tool that describes items. A page has boards only while it is a research page chosen as a reference (APP-119).",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
       "items": {
         "$ref": "common.schema.json#/$defs/boardRef"
+      }
+    },
+    "reference": {
+      "description": "For shelf readers, who chose this research page for the shelf and when. Ordinary recent, search and boards use this time. The page keeps its author in savers and its publication time in createdAt.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "at"],
+      "properties": {
+        "by": { "$ref": "common.schema.json#/$defs/handle" },
+        "at": { "$ref": "common.schema.json#/$defs/timestamp" }
       }
     },
     "createdAt": {
@@ -128,6 +138,40 @@
       "type": "array",
       "items": {
         "$ref": "file.schema.json"
+      }
+    },
+    "picture": {
+      "title": "ItemPicture",
+      "description": "A link's preview picture (APP-103): the image the page's own metadata names, fetched and stored on the shelf by the tool, not by a person. Its bytes are other people's content, data only. Readable at url by whoever may read the item.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "mime",
+        "bytes",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/ulid"
+        },
+        "mime": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000000
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/f/[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+        }
       }
     }
   },
@@ -208,15 +252,15 @@
           "urlKey": false,
           "text": false,
           "description": false,
-          "classifiers": false,
-          "boards": false
+          "classifiers": false
         }
       },
       "else": {
         "properties": {
           "body": false,
           "ticket": false,
-          "images": false
+          "images": false,
+          "reference": false
         }
       }
     },

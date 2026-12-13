@@ -5,6 +5,7 @@ import { doctor } from '../src/setup/doctor.ts';
 import { initKeys } from '../src/setup/keys.ts';
 import { storageAdmin } from '../src/setup/storage-admin.ts';
 import { attach } from "./attach.ts";
+import { backfillPictures } from "../src/setup/pictures-admin.ts";
 // tabor: the shelf's admin CLI.
 //   tabor keys mint --name N --handle H --scopes a,b   prints the new key once, to stdout; stores only its hash
 //   tabor keys list                                     names, handles, scopes and dates; never a key or hash
@@ -68,6 +69,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === 'doctor') process.exitCode = await doctor();
   else if (args[0] === 'storage') process.exitCode = await storageAdmin(args.slice(1));
+  else if (args[0] === 'pictures') process.exitCode = await backfillPictures(args.slice(1));
   else if (args[0] === 'keys' && args[1] === 'init') {
     try { initKeys(); } catch (e) { console.error(e instanceof Error ? e.message : 'key initialization failed'); process.exitCode = 1; }
   } else process.exitCode = args[0] === "attach" ? await attach(args[1], args[2]) : main(args);

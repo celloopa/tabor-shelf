@@ -1,6 +1,6 @@
 // Item attachments (APP-75). Only a 12-byte signature and bounded stream chunks live in memory.
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream, mkdirSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -8,7 +8,8 @@ import { pipeline } from "node:stream/promises";
 import { guardedStream, type FetchDeps } from "../enrich/fetch-meta.ts";
 import { EnrichError } from "../enrich/errors.ts";
 import { Shelf, ShelfError, type Actor } from "./store.ts";
-import { imageMime } from "./media.ts";
+import { decodeClip, keepPreview } from "./clip.ts";
+import { decodesImage, imageMime } from "./media.ts";
 import { type S3Config } from "./s3.ts";
 import { checkFree, localStorage, s3Storage, type StorageDriver } from "./storage.ts";
 import { ulid } from "./ulid.ts";
@@ -127,7 +128,6 @@ export class ItemFiles {
       }
       const type = fileType(head.subarray(0,length));
       if (!type) throw new ShelfError("unsupported-type", "file: unsupported signature");
-      key = `items/${item}/${id}.${type.ext}`;
       const sha = createHash("sha256"), self = this;
       async function* chunks() {
         let chunk: Uint8Array | undefined = head.subarray(0,length);
@@ -152,6 +152,9 @@ export class ItemFiles {
       spool = join(this.spoolDir, `tabor-upload-${id}`);
       await pipeline(Readable.from(chunks()), createWriteStream(spool, { flags: "wx", mode: 0o600 }));
       checkFree(this.driver!, bytes);
+      const preview = type.mime.startsWith("video/") ? await decodeClip(spool, type.mime) : null;
+      if (!preview && !await decodesImage(spool, type.mime)) throw new ShelfError("unsupported-type", "Cannot decode the image. Export a PNG, JPEG, WebP or GIF.");
+      key = `items/${item}/${id}.${type.ext}`;
       await this.driver!.put(key, spool, type.mime, bytes);
       // Recheck visibility and the live key after the stream: revocation cannot finish an attachment.
       const live = this.shelf.actorFor(actor.keyName);
@@ -161,9 +164,12 @@ export class ItemFiles {
       this.transaction(() => {
         db.prepare("INSERT INTO item_files VALUES(?,?,?,?,?,?,?,?,?)").run(id,item,key!,type.mime,bytes,sha.digest("hex"),source,actor.handle,added_at);
         db.prepare("INSERT INTO file_storage VALUES(?,?)").run(id, this.driver!.kind);
+        if (preview) keepPreview(db, id, preview);
         db.prepare("UPDATE file_uploads SET reserved=0 WHERE id=?").run(id);
       });
-      return { id, mime: type.mime, bytes, url: `/f/${id}`, added_by: actor.handle, added_at };
+      const url = `/f/${id}`;
+      return { id, mime: type.mime, bytes, url, added_by: actor.handle, added_at,
+        ...(preview ? { preview: { state: "ready", durationMs: preview.duration, poster: url + "/poster" } } : {}) };
     } catch (e) {
       // A failed/aborted PUT can leave an object with an ambiguous completion; always attempt cleanup.
       if (key) await this.driver!.del(key).catch(() => {});
@@ -176,12 +182,87 @@ export class ItemFiles {
       db.prepare("UPDATE file_uploads SET reserved=0 WHERE id=?").run(id);
     }
   }
+  /** Stores a link's preview picture (APP-103) as an item file with no key behind it: the bytes are already fetched,
+   * capped and typed by their signature (src/store/pictures.ts). Counts against the shelf's total like any file. The
+   * item's pending picture row becomes done in the same transaction; a row another run already settled keeps its answer
+   * and this copy is removed. */
+  async storePicture(item: string, bytes: Uint8Array, mime: string, ext: string, source: string): Promise<string> {
+    this.enabled();
+    const db = this.shelf.db, id = ulid(this.now()), key = `items/${item}/${id}.${ext}`;
+    const spool = join(this.spoolDir, `tabor-picture-${id}`);
+    checkFree(this.driver!, bytes.length * 2);
+    if (this.usage() + bytes.length > this.caps.bucket) throw new ShelfError("storage-full", "shelf storage full");
+    mkdirSync(this.spoolDir, { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(spool, bytes, { flag: "wx", mode: 0o600 });
+      await this.driver!.put(key, spool, mime, bytes.length);
+      this.transaction(() => {
+        if (this.usage() + bytes.length > this.caps.bucket) throw new ShelfError("storage-full", "shelf storage full");
+        db.prepare("INSERT INTO item_files VALUES(?,?,?,?,?,?,?,?,?)").run(id, item, key, mime, bytes.length, createHash("sha256").update(bytes).digest("hex"), source, "shelf", new Date(this.now()).toISOString());
+        db.prepare("INSERT INTO file_storage VALUES(?,?)").run(id, this.driver!.kind);
+        const done = db.prepare("UPDATE item_pictures SET state='done', file_id=?, at=? WHERE item_id=? AND state='pending'").run(id, new Date(this.now()).toISOString(), item);
+        if (Number(done.changes) === 0) throw new ShelfError("conflict", "picture already settled");
+      });
+      return id;
+    } catch (e) {
+      await this.driver!.del(key).catch(() => {});
+      if (e instanceof ShelfError) throw e;
+      throw new ShelfError("file-storage", "file storage unavailable");
+    } finally { rmSync(spool, { force: true }); }
+  }
   private driverFor(kind: string | null): StorageDriver {
     const driver = kind === 'local' ? this.local ?? (this.driver?.kind === 'local' ? this.driver : undefined)
       : this.config ? s3Storage(this.config, this.storageFetch) : this.driver?.kind === 's3' ? this.driver : undefined;
     if (!driver) throw new ShelfError('file-storage', 'configure the storage holding this file');
     return driver;
   }
+  /** Only stored, untossed attachments, with a checksum against the original.
+   * Each attempt is bounded and resumable. Never follow a source URL. */
+  async prepareClip(): Promise<"idle" | "ready" | "retry" | "failed"> {
+    const db = this.shelf.db;
+    const row = db.prepare(`SELECT f.id,f.r2_key,f.mime,f.sha256,f.bytes,s.driver,coalesce(p.failures,0) failures
+      FROM item_files f JOIN items i ON i.id=f.item_id LEFT JOIN file_storage s ON s.id=f.id
+      LEFT JOIN clip_previews p ON p.file_id=f.id WHERE f.mime LIKE 'video/%' AND i.state <> 'tossed'
+      AND p.duration_ms IS NULL AND coalesce(p.failures,0)<3 AND coalesce(p.retry_at,0)<=?
+      ORDER BY f.added_at,f.id LIMIT 1`).get(this.now()) as
+      {id:string;r2_key:string;mime:string;sha256:string;bytes:number;driver:string|null;failures:number}|undefined;
+    if (!row) return "idle";
+    const path = join(this.spoolDir, "tabor-preview-" + randomBytes(16).toString("hex"));
+    try {
+      mkdirSync(this.spoolDir, { recursive: true, mode: 0o700 });
+      const source = await this.driverFor(row.driver).stream(row.r2_key);
+      const digest = createHash("sha256");
+      let size = 0;
+      await pipeline(Readable.fromWeb(source as import("node:stream/web").ReadableStream<Uint8Array>), async function* (chunks) {
+        for await (const chunk of chunks) {
+          size += chunk.length;
+          if (size > row.bytes || size > FILE_CAPS.file) throw new Error("size mismatch");
+          digest.update(chunk);
+          yield chunk;
+        }
+      }, createWriteStream(path, { flags:"wx", mode:0o600 }), { signal: AbortSignal.timeout(120_000) });
+      if (size !== row.bytes || digest.digest("hex") !== row.sha256) throw new Error("file mismatch");
+      const preview = await decodeClip(path, row.mime);
+      if (!db.prepare("SELECT 1 FROM item_files WHERE id=? AND sha256=?").get(row.id,row.sha256)) return "idle";
+      keepPreview(db,row.id,preview);
+      return "ready";
+    } catch {
+      const failures = row.failures + 1;
+      db.prepare(`INSERT INTO clip_previews(file_id,failures,retry_at) SELECT id,?,? FROM item_files WHERE id=?
+        ON CONFLICT(file_id) DO UPDATE SET failures=excluded.failures,retry_at=excluded.retry_at WHERE duration_ms IS NULL`)
+        .run(failures,this.now() + failures * 60_000,row.id);
+      return failures >= 3 ? "failed" : "retry";
+    } finally { rmSync(path,{force:true}); }
+  }
+
+  poster(actor: Actor | null, id: string): Uint8Array | undefined {
+    if (!actor) return;
+    const db = this.shelf.db;
+    const row = db.prepare("SELECT item_id FROM item_files WHERE id=?").get(id);
+    if (!row || !this.shelf.get({actor,id:String(row.item_id)})) return;
+    return db.prepare("SELECT jpeg FROM clip_previews WHERE file_id=?").get(id)?.jpeg as Uint8Array | undefined;
+  }
+
   read(actor: Actor | null, id: string, range?: string): string | Response | null {
     this.enabled();
     const row = this.shelf.db.prepare("SELECT item_id,r2_key,mime,(SELECT driver FROM file_storage WHERE id=item_files.id) driver FROM item_files WHERE id=?").get(id) as { item_id: string; r2_key: string; mime: string; driver: string | null } | undefined;

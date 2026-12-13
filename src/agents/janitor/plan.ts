@@ -1,5 +1,6 @@
 // The model's final answer, as structured output: the set it proposed (or would propose) and the items it filed (or
 // would file). The run checks it against the shelf's own limits and prints a short summary; a dry run prints only this.
+import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import { clean } from "./shelf.ts";
 
 const ULID = { type: "string", pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" };
@@ -47,6 +48,129 @@ export interface ProposePlan {
 export interface FilePlan {
   filed: Array<{ board: string; itemIds: string[] }>;
   left: Array<{ id: string; reason: string }>;
+}
+
+export class PlanValidationError extends Error {}
+
+const ajv = new Ajv2020({ strict: false, allErrors: false });
+const validateProposeSchema = ajv.compile(PROPOSE_PLAN_SCHEMA);
+const validateFileSchema = ajv.compile(FILE_PLAN_SCHEMA);
+const MAX_PROPOSE_PLACEMENTS = 2000;
+
+function schemaFailure(v: ValidateFunction): string {
+  const err = v.errors?.[0];
+  return `schema mismatch at ${err?.instancePath || "/"} (${err?.keyword ?? "invalid"})`;
+}
+
+/** Strict validation for bounded no-tools plans: exact schema, known input IDs, no duplicates, cap 2 boards/item, all items accounted for. */
+export function validateProposePlan(raw: unknown, inputItemIds: Iterable<string>): ProposePlan {
+  if (!validateProposeSchema(raw)) throw new PlanValidationError(`invalid propose plan: ${schemaFailure(validateProposeSchema)}`);
+  const plan = raw as ProposePlan;
+  const known = new Set(inputItemIds);
+  const boardNames = new Set<string>();
+  const placedCount = new Map<string, number>();
+  let badNames = 0, dupBoardNames = 0, badIntentions = 0, dupBoardItems = 0, unknownPlaced = 0, totalPlacements = 0;
+  for (const b of plan.boards) {
+    const name = b.name.trim();
+    if (!name || b.name.length > 60 || /[\r\n]/.test(b.name)) badNames++;
+    const key = name.toLowerCase();
+    if (boardNames.has(key)) dupBoardNames++;
+    else boardNames.add(key);
+    if (!b.intention.trim() || b.intention.length > 300) badIntentions++;
+    const seen = new Set<string>();
+    for (const id of b.itemIds) {
+      if (seen.has(id)) { dupBoardItems++; continue; }
+      seen.add(id);
+      if (!known.has(id)) { unknownPlaced++; continue; }
+      placedCount.set(id, (placedCount.get(id) ?? 0) + 1);
+      totalPlacements++;
+    }
+  }
+  const overCap = [...placedCount.values()].filter((c) => c > 2).length;
+  const unplacedIds = new Set<string>();
+  let dupUnplaced = 0, unknownUnplaced = 0, overlap = 0, blankReason = 0;
+  for (const u of plan.unplaced) {
+    if (unplacedIds.has(u.id)) dupUnplaced++;
+    else unplacedIds.add(u.id);
+    if (!known.has(u.id)) unknownUnplaced++;
+    if (placedCount.has(u.id)) overlap++;
+    if (!u.reason.trim()) blankReason++;
+  }
+  const unaccounted = [...known].filter((id) => !placedCount.has(id) && !unplacedIds.has(id)).length;
+  const errors: string[] = [];
+  if (badNames) errors.push(`${badNames} invalid board name(s)`);
+  if (dupBoardNames) errors.push(`${dupBoardNames} duplicate board name(s)`);
+  if (badIntentions) errors.push(`${badIntentions} invalid board intention(s)`);
+  if (dupBoardItems) errors.push(`${dupBoardItems} duplicate item id(s) inside a board`);
+  if (unknownPlaced) errors.push(`${unknownPlaced} foreign item id(s) in boards`);
+  if (overCap) errors.push(`${overCap} item(s) in more than 2 boards`);
+  if (totalPlacements > MAX_PROPOSE_PLACEMENTS) errors.push(`more than ${MAX_PROPOSE_PLACEMENTS} total item placements`);
+  if (dupUnplaced) errors.push(`${dupUnplaced} duplicate item id(s) in unplaced`);
+  if (unknownUnplaced) errors.push(`${unknownUnplaced} foreign item id(s) in unplaced`);
+  if (overlap) errors.push(`${overlap} item(s) listed in both boards and unplaced`);
+  if (blankReason) errors.push(`${blankReason} unplaced item(s) missing a reason`);
+  if (unaccounted) errors.push(`${unaccounted} unaccounted input item(s)`);
+  if (errors.length) throw new PlanValidationError(`invalid propose plan: ${errors.join("; ")}`);
+  return {
+    boards: plan.boards.map((b) => ({ name: b.name.trim(), intention: b.intention.trim(), itemIds: [...b.itemIds] })),
+    unplaced: plan.unplaced.map((u) => ({ id: u.id, reason: u.reason.trim() })),
+    note: plan.note.trim(),
+  };
+}
+
+/** Strict validation for bounded no-tools file plans: exact schema, valid current boards, known batch IDs, cap 2 boards/item, all batch items accounted for. */
+export function validateFilePlan(raw: unknown, inputItemIds: Iterable<string>, currentBoardNames: Iterable<string>): FilePlan {
+  if (!validateFileSchema(raw)) throw new PlanValidationError(`invalid file plan: ${schemaFailure(validateFileSchema)}`);
+  const plan = raw as FilePlan;
+  const known = new Set(inputItemIds);
+  const boardMap = new Map<string, string>();
+  for (const name of currentBoardNames) boardMap.set(name.trim().toLowerCase(), name);
+  const seenBoards = new Set<string>();
+  const placedCount = new Map<string, number>();
+  const normalizedFiled: Array<{ board: string; itemIds: string[] }> = [];
+  let unknownBoards = 0, dupBoards = 0, dupBoardItems = 0, unknownFiled = 0;
+  for (const f of plan.filed) {
+    const canonical = boardMap.get(f.board.trim().toLowerCase());
+    if (!canonical) { unknownBoards++; continue; }
+    const key = canonical.trim().toLowerCase();
+    if (seenBoards.has(key)) dupBoards++;
+    else seenBoards.add(key);
+    const seen = new Set<string>();
+    for (const id of f.itemIds) {
+      if (seen.has(id)) { dupBoardItems++; continue; }
+      seen.add(id);
+      if (!known.has(id)) { unknownFiled++; continue; }
+      placedCount.set(id, (placedCount.get(id) ?? 0) + 1);
+    }
+    normalizedFiled.push({ board: canonical, itemIds: [...f.itemIds] });
+  }
+  const overCap = [...placedCount.values()].filter((c) => c > 2).length;
+  const leftIds = new Set<string>();
+  let dupLeft = 0, unknownLeft = 0, overlap = 0, blankReason = 0;
+  for (const l of plan.left) {
+    if (leftIds.has(l.id)) dupLeft++;
+    else leftIds.add(l.id);
+    if (!known.has(l.id)) unknownLeft++;
+    if (placedCount.has(l.id)) overlap++;
+    if (!l.reason.trim()) blankReason++;
+  }
+  const unaccounted = [...known].filter((id) => !placedCount.has(id) && !leftIds.has(id)).length;
+  const errors: string[] = [];
+  if (unknownBoards) errors.push(`${unknownBoards} unknown board name(s)`);
+  if (dupBoards) errors.push(`${dupBoards} duplicate board entry(s)`);
+  if (dupBoardItems) errors.push(`${dupBoardItems} duplicate item id(s) inside a board`);
+  if (unknownFiled) errors.push(`${unknownFiled} foreign item id(s) in filed`);
+  if (overCap) errors.push(`${overCap} item(s) in more than 2 boards`);
+  if (dupLeft) errors.push(`${dupLeft} duplicate item id(s) in left`);
+  if (unknownLeft) errors.push(`${unknownLeft} foreign item id(s) in left`);
+  if (overlap) errors.push(`${overlap} item(s) listed in both filed and left`);
+  if (blankReason) errors.push(`${blankReason} left item(s) missing a reason`);
+  if (unaccounted) errors.push(`${unaccounted} unaccounted batch item(s)`);
+  if (errors.length) throw new PlanValidationError(`invalid file plan: ${errors.join("; ")}`);
+  return {
+    filed: normalizedFiled,
+    left: plan.left.map((l) => ({ id: l.id, reason: l.reason.trim() })),
+  };
 }
 
 /** Where a proposed set breaks the janitor's own rules (5 to 12 boards, at most 2 boards an item, every item accounted for). */

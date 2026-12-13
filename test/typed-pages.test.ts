@@ -8,7 +8,7 @@ import { migrate, MIGRATIONS } from '../src/store/migrations.ts';
 import { PROTOTYPE_BYTES, PROTOTYPE_REQUEST_BYTES, pageDocError } from '../src/store/page-doc.ts';
 import { FRAME_CSP } from '../src/server/page/typed.ts';
 import { typedFixtures } from './fixtures/typed-pages.ts';
-import { harness } from './server-harness.ts';
+import { assertResult, harness } from './server-harness.ts';
 
 function setup() {
   let clock = new Date('2026-12-01T12:00:00Z');
@@ -57,7 +57,7 @@ for (const fixture of typedFixtures) {
     assert.ok(text.includes(fixture.title));
     assert.ok(text.includes(fixture.answer));
     assert.match(text, /v1/);
-    assert.match(text, /Private · Share/);
+    assert.match(text, /Visible to shelf readers/);
     assert.match(text, /min read/);
     assert.match(text, /hive.example.com\/app\/t\/APP-291/);
     assert.match(html.headers.get("content-security-policy")!, /frame-src 'self'/);
@@ -297,5 +297,78 @@ test('concept clip is a controlled video in the figure with its own media CSP so
   const html = await h.app.request(`/shelf/p/${p.id}`, { headers: { cookie: h.cookie } });
   assert.match(await html.text(), /<video src="https:\/\/images.example.com\/sample.mp4" controls preload="metadata"><\/video>/);
   assert.match(html.headers.get('content-security-policy')!, /media-src 'self' https:\/\/images.example.com\/sample.mp4/);
+  h.app.page.shutdown(); h.shelf.close();
+});
+
+test('APP-120: shelf_page_save takes a typed research page over MCP and answers {id, url, ticket}', async () => {
+  const h = setup();
+  const research = structuredClone(typedFixtures.find((f) => f.type === 'research')!);
+  const r = await h.call('worker', 'shelf_page_save', research);
+  assert.equal(r.isError, false, JSON.stringify(r.out ?? r.rpcError));
+  assertResult('shelf_page_save', r.out);
+  assert.deepEqual(Object.keys(r.out).sort(), ['id', 'ticket', 'url']);
+  assert.equal(r.out.url, `https://shelf.example.com/shelf/p/${r.out.id}`);
+  assert.equal(r.out.ticket, 'APP-291');
+  const stored = h.shelf.db.prepare('SELECT type, provider, key_name, doc FROM pages WHERE id=?').get(r.out.id) as any;
+  assert.deepEqual([stored.type, stored.provider, stored.key_name], ['research', 'codex', 'typed-builder']);
+  assert.deepEqual(JSON.parse(stored.doc), research.body);
+  const meta = await (await h.get(r.out.id)).json() as any;
+  assert.ok(summaryValid(meta), JSON.stringify(summaryValid.errors));
+  // Another page key can't see it.
+  assert.equal((await h.get(r.out.id, h.keys.other)).status, 404);
+  h.app.page.shutdown(); h.shelf.close();
+});
+
+test('APP-120: shelf_page_save refuses mixed forms, other types, extra fields, a missing source and keys that cannot save pages', async () => {
+  const h = setup();
+  const research = typedFixtures.find((f) => f.type === 'research')!;
+  const count = () => (h.shelf.db.prepare('SELECT count(*) AS n FROM pages').get() as { n: number }).n;
+  const refused = async (args: Record<string, unknown>, code: string, match: RegExp, who = 'worker') => {
+    const r = await h.call(who, 'shelf_page_save', args);
+    assert.equal(r.isError, true, JSON.stringify(args).slice(0, 80));
+    if (code === 'unlisted') return assert.equal(r.rpcError?.code, -32602, JSON.stringify(r));
+    assert.equal(r.out.error.code, code); assert.match(r.out.error.message, match);
+  };
+  const bad = (edit: (p: any) => void) => { const p = structuredClone(research) as any; edit(p); return p; };
+  await refused(bad((p) => { p.images = ['https://images.example.com/a.png']; }), 'invalid', /^images/);
+  await refused(bad((p) => { p.body = '# Markdown'; }), 'invalid', /^body/);
+  await refused(bad((p) => { delete p.answer; }), 'invalid', /^answer/);
+  await refused(bad((p) => { p.title = 'x'.repeat(121); }), 'invalid', /^title/);
+  await refused(bad((p) => { p.body.findings[0].source = 5; }), 'invalid', /^findings\/source/);
+  await refused(bad((p) => { p.body.extra = 'x'; }), 'invalid', /^body: .*additional properties \(extra\)/);
+  await refused(bad((p) => { p.type = 'concept'; }), 'invalid', /^type: /);
+  await refused(bad((p) => { p.verdict = 'x'; }), 'invalid', /additional properties \(verdict\)/);
+  await refused(bad((p) => { p.body.findings[0].evidence = 'a'.repeat(530_000); }), 'too-big', /too large/);
+  await refused({ title: 'Report', body: '# Markdown', answer: 'An answer.' }, 'invalid', /^answer: only with type research/);
+  await refused({ title: 'Report', body: '# Markdown', provider: 'codex' }, 'invalid', /^provider: only with type research/);
+  await refused({ title: 'Report', body: research.body }, 'invalid', /^body: Markdown text/);
+  await refused(research as any, 'unlisted', /./, 'reader');
+  assert.throws(() => h.shelf.saveTypedPage({ actor: h.shelf.authenticate(h.keys.reader!)!, page: research }), (e: any) => e.code === 'forbidden');
+  assert.equal(count(), 0);
+  // The Markdown form is unchanged.
+  const md = await h.call('worker', 'shelf_page_save', { title: 'Report', body: '# Report\n\nWords', ticket: 'APP-291' });
+  assert.deepEqual(Object.keys(md.out).sort(), ['id', 'ticket', 'url']);
+  assert.equal((h.shelf.db.prepare('SELECT type FROM pages WHERE id=?').get(md.out.id) as any).type, 'report');
+  h.app.page.shutdown(); h.shelf.close();
+});
+
+test('APP-120 regression: legacy POST and PUT without type refuse research fields instead of widening or dropping them', async () => {
+  const h = setup();
+  const research = typedFixtures.find((f) => f.type === 'research')!;
+  const p = await (await h.publish({ title: 'Legacy report', body: '# Legacy\n\nWords', ticket: 'APP-291' })).json() as any;
+  for (const body of [
+    { title: 'Legacy report', body: '# Legacy', answer: 'An answer.' },
+    { title: 'Legacy report', body: '# Legacy', provider: 'codex' },
+    { title: 'Legacy report', body: research.body },
+    { title: 'Legacy report', body: '# Legacy', unknown: 'x' },
+  ]) {
+    for (const res of [await h.publish(body), await h.request('PUT', `/v1/pages/${p.id}`, h.keys.worker, body)]) {
+      assert.equal(res.status, 400, JSON.stringify(body).slice(0, 80));
+      assert.equal(((await res.json()) as any).error.code, 'invalid');
+    }
+  }
+  assert.equal((h.shelf.db.prepare('SELECT count(*) AS n FROM pages').get() as any).n, 1);
+  const meta = await (await h.get(p.id)).json() as any;
+  assert.equal(meta.version, 1); assert.equal(meta.type, 'report');
   h.app.page.shutdown(); h.shelf.close();
 });

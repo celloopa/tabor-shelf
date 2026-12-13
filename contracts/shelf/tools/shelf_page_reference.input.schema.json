@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_page_reference.input.schema.json",
+  "title": "ShelfPageReferenceInput",
+  "description": "Add a searchable research page to recent, context and boards so the janitor can file it. Only the original selecting key or the owner can remove it with enabled false. The page remains readable and its citations stay intact. Repeating either action is safe.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:write",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "enabled"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The page's id." },
+    "enabled": { "type": "boolean", "description": "true to choose it as a reference, false to withdraw it." }
+  }
+}

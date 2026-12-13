@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
 jobs:
   cold-run:
-    runs-on: ubuntu-latest
+    # The runner comes from the repo variable CI_RUNNER, as a JSON label or list of labels (a self-hosted runner, or a
+    # hosted runner service). Unset, it is GitHub's own ubuntu-latest.
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     strategy:
       matrix:
         node: [24, 26]
@@ -12,6 +14,12 @@ jobs:
     steps:
       - name: Start clone-to-readback clock
         run: echo "TABOR_COLD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Install clip decoder if missing
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

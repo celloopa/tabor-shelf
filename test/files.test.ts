@@ -7,7 +7,8 @@ import { harness, assertResult } from "./server-harness.ts";
 import { png } from "./fixtures/images.ts";
 
 const PNG = png();
-const mp4 = Buffer.from([0,0,0,24,102,116,121,112,105,115,111,109,0,0,0,0]);
+import { mp4 as sampleClip } from "./fixtures/video.ts";
+const mp4 = Buffer.from(sampleClip());
 const source = { lookup: async()=>["93.184.216.34"], fetch: async()=>new Response(mp4) };
 async function setup(options: FilesOptions = {}) {
   const bucket=await fakeS3(); const clock={now:Date.parse("2026-12-03T12:00:00Z")};
@@ -58,7 +59,7 @@ test("signature only, limits, URL guard, and no object/row after refusal",async(
 });
 
 test("daily attempts persist after delete; bucket cap includes concurrent streams and retained files",async()=>{
-  const h=await setup({caps:{daily:2,bucket:32}});try{
+  const h=await setup({caps:{daily:2,bucket:2*mp4.length}});try{
     const a=await h.upload();assert.equal(a.status,201);const id=(await a.json() as any).id;
     const b=await h.upload();assert.equal(b.status,201);
     assert.equal((await h.upload()).status,429);
@@ -141,7 +142,7 @@ test("URL redirects are guarded again, and concurrent reservations cannot exceed
   let fetched=0;
   const blocked=await setup({source:{lookup:source.lookup,fetch:async()=>{fetched++;return new Response(null,{status:302,headers:{location:"http://127.0.0.1/secret"}});}}});
   try{assert.equal((await blocked.post(blocked.path+"/from-url",blocked.keys.researcher!,{url:"https://public.example/redirect"})).status,400);assert.equal(fetched,1);assert.equal(blocked.bucket.paths.size,0);}finally{await blocked.close();}
-  const h=await setup({caps:{bucket:20}});try{
+  const h=await setup({caps:{bucket:mp4.length+12}});try{
     const responses=await Promise.all([h.upload(),h.upload()]);assert.deepEqual(responses.map(r=>r.status).sort(),[201,507]);assert.equal(h.shelf.fileRefs(h.item.id).length,1);assert.equal(h.bucket.paths.size,1);
   }finally{await h.close();}
 });
@@ -184,13 +185,20 @@ test("CLI attaches a local file through its link and a URL through guarded fetch
 test("page attachment markup and CSP use the shelf base path and the private bucket redirect origin",async()=>{
   const bucket=await fakeS3();const h=harness({deps:{basePath:"/shelf",files:{config:bucket.config,storageFetch:bucket.fetch}}});
   try{
-    const item=h.shelf.save({actor:h.owner,text:"Synthetic file player"}).item!;
-    h.shelf.db.prepare("UPDATE items SET title=? WHERE id=?").run('A title <script> is data',item.id);
+    // An idea's title is its words: hostile ones are escaped data.
+    const item=h.shelf.save({actor:h.owner,text:"A title <script> is data"}).item!;
     for(const body of [mp4,new Uint8Array(PNG)]) assert.equal((await h.app.request(`/shelf/v1/items/${item.id}/files`,{method:"POST",headers:{authorization:`Bearer ${h.keys.researcher}`},body})).status,201);
     const session=h.app.page.sessions.open(h.owner);
-    const r=await h.app.request("/shelf/?tab=shelf",{headers:{cookie:`tabor_session=${session.id}`}}),html=await r.text();
+    // The wall shows the video's poster with a play chip (no native controls in the grid); without the script the chip
+    // opens the item, where the video has its controls, and the picture file beside it.
+    const wall=await (await h.app.request("/shelf/?view=all",{headers:{cookie:`tabor_session=${session.id}`}})).text();
+    assert.match(wall,/<div class="pic" data-media="video"><video preload="none" playsinline src="\/shelf\/f\/[^"]+" poster="\/shelf\/f\/[^"]+" aria-hidden="true" tabindex="-1"><\/video>/);
+    assert.match(wall,new RegExp(`<a class="media-ctl" href="/shelf/\\?view=all&amp;item=${item.id}" data-play aria-label="Play A title &lt;script&gt; is data">`));
+    assert.doesNotMatch(wall,/<video controls/);
+    const r=await h.app.request(`/shelf/?view=all&item=${item.id}`,{headers:{cookie:`tabor_session=${session.id}`}}),html=await r.text();
     assert.match(html,/<video controls preload="metadata" playsinline src="\/shelf\/f\//);
-    assert.match(html,/<img loading="lazy" src="\/shelf\/f\/[^\"]+" alt="A title &lt;script&gt; is data">/);
+    // The poster comes from the clip; the title is escaped data in its label.
+    assert.match(html,/<video controls preload="metadata" playsinline src="\/shelf\/f\/[^"]+" poster="\/shelf\/f\/[^"]+" aria-label="A title &lt;script&gt; is data">/);
     assert.ok(r.headers.get("content-security-policy")!.includes(`media-src 'self' ${bucket.config.endpoint}`));
     assert.ok(r.headers.get("content-security-policy")!.includes(`img-src 'self' data: ${bucket.config.endpoint}`));
   }finally{h.app.page.shutdown();h.shelf.close();await bucket.close();}
@@ -208,7 +216,7 @@ test("copied signer matches the published AWS S3 header-signing examples",async(
 });
 
 test("write scope and current visibility gate every attach; deleting an item retains files and accounting",async()=>{
-  const h=await setup({caps:{bucket:16}});try{
+  const h=await setup({caps:{bucket:mp4.length}});try{
     assert.equal((await h.upload(mp4,h.keys.reader!)).status,403);
     assert.equal((await h.post(h.path+"/upload-link",h.keys.reader!,{})).status,403);
     h.shelf.setVisibility({actor:h.owner,id:h.item.id,visibility:"private"});

@@ -1,0 +1,6 @@
+{
+  "work": { "ticket": "WEB-30" },
+  "itemIds": ["01JZ0000000000000000000009", "01JZ0000000000000000000001"],
+  "note": "Took the reading order from finding 1.",
+  "pages": [{ "id": "01JZ0000000000000000000009", "version": 2, "findings": [1] }]
+}

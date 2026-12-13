@@ -82,7 +82,7 @@ test("tool sets: read tools always, the mode's one write tool unless a dry run, 
       const denied = disallowedTools(mode, dry);
       assert.ok(allowed.every((t) => t.startsWith("mcp__shelf__")), "no built-in tool is allowed");
       assert.ok(allowed.every((t) => !denied.includes(t)));
-      for (const never of ["shelf_board_unfile", "shelf_proposal_decide", "shelf_save", "shelf_review", "shelf_set_visibility"]) assert.ok(denied.includes(mcpName(never)));
+      for (const never of ["shelf_board_unfile", "shelf_proposal_decide", "shelf_save", "shelf_review", "shelf_set_visibility", "shelf_contribute", "shelf_article_queue", "shelf_article_save"]) assert.ok(denied.includes(mcpName(never)));
       if (dry) assert.ok(denied.includes(mcpName("shelf_board_propose")) && denied.includes(mcpName("shelf_board_file")));
     }
   }

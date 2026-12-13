@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_contribute.input.schema.json",
+  "title": "ShelfContributeInput",
+  "description": "Add one attributed addition to a kept, shared link or note, a research page or a Markdown report: what your work learned that the original should carry. Use shelf_cite to record that your work used an item; use shelf_contribute only when your work found something the original should say (a correction, a newer number, a local exception). Make it specific to your work: name the work (a ticket key or the https link of the page it went into) and say what it found or changed, not a general summary. To add to one finding of a research page, give its zero-based finding index and the page version shelf_get answered now; an older version is refused, so read the page again. The addition stays with that finding when the page is republished and the finding moves. Repeating the same words for the same work and the same finding (or the whole original) returns the first addition, even across agents and versions; a finding whose claim, evidence or source changed is a different finding. Your own link or idea is a suggestion until the owner keeps it: it takes no addition until then. The answer is the addition's id; the article over the original goes stale until it is rewritten.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:write",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "text", "work"],
+  "dependentRequired": { "finding": ["version"], "version": ["finding"] },
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The original's id: a shared kept link or note, a research page or a Markdown report." },
+    "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "Your addition, in your own words (1 to 4,000 characters)." },
+    "work": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 500,
+      "pattern": "^(?:[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,8}|https://[^\\s]+)$",
+      "description": "The work the addition comes from: a ticket key such as APP-20, or the https link of the page it went into (at most 500 characters)."
+    },
+    "finding": { "type": "integer", "minimum": 0, "description": "A research page's finding the addition is about, by zero-based index. Needs version." },
+    "version": { "type": "integer", "minimum": 1, "description": "The research page's version shelf_get answered. Given only with finding." }
+  }
+}

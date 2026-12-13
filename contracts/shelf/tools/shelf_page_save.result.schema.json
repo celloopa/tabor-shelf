@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_page_save.result.schema.json",
   "title": "ShelfPageSaveResult",
-  "description": "The new page's id and its link, for the message to carry.",
+  "description": "The new page's id and its link, for the message to carry. A typed research page that reads as visual research with no captioned figure also gets evidence: the page is saved as sent, with how to add a figure to the same id (APP-141).",
   "x-schemaVersion": 1,
   "type": "object",
   "additionalProperties": false,
@@ -16,6 +16,28 @@
       "maxLength": 2048,
       "description": "The page's link: <the shelf's public address>/p/<id>. It opens on the owner's signed-in shelf page."
     },
-    "ticket": { "$ref": "../common.schema.json#/$defs/ticketKey" }
+    "ticket": { "$ref": "../common.schema.json#/$defs/ticketKey" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["needsVisual", "saved", "message", "republish"],
+      "description": "Only when the evidence check finds visual research (design inspiration, UI patterns, layouts, a visual comparison, or a claim resting on a screenshot) with no captioned figure. The save already happened; this never blocks it.",
+      "properties": {
+        "needsVisual": { "const": true, "description": "The page reads as visual research and carries no captioned figure." },
+        "saved": { "const": true, "description": "The page was saved as sent." },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600, "description": "What to do next, in the shelf's own words." },
+        "republish": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "path"],
+          "description": "Where to send the whole page again, with figures, under the same id.",
+          "properties": {
+            "method": { "const": "PUT" },
+            "path": { "type": "string", "pattern": "^/v1/pages/[0-7][0-9A-HJKMNP-TV-Z]{25}$", "description": "Relative to the shelf's public address." },
+            "url": { "type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 2048, "description": "The same address in full, when the shelf knows its public address." }
+          }
+        }
+      }
+    }
   }
 }

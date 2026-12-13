@@ -124,6 +124,11 @@
     "keyword": "maxItems",
     "path": "/images"
   },
+  "page-save-input-unsupported-type": {
+    "schema": "tools/shelf_page_save.input",
+    "keyword": "const",
+    "path": "/type"
+  },
   "page-save-input-without-body": {
     "schema": "tools/shelf_page_save.input",
     "keyword": "required",
@@ -155,6 +160,16 @@
     "schema": "item",
     "keyword": "false schema",
     "path": "/enrichment/error"
+  },
+  "picture-not-image": {
+    "schema": "item",
+    "keyword": "enum",
+    "path": "/picture/mime"
+  },
+  "pick-up-result-picked-up-without-at": {
+    "schema": "tools/shelf_pick_up.result",
+    "keyword": "required",
+    "path": ""
   },
   "proposal-approved-without-decided": {
     "schema": "proposal",
@@ -330,5 +345,40 @@
     "schema": "pages/page-summary",
     "keyword": "additionalProperties",
     "path": ""
+  },
+  "app-revoke-name-not-a-key-name": {
+    "schema": "tools/shelf_app_revoke.input",
+    "keyword": "pattern",
+    "path": "/name"
+  },
+  "keys-app-via-unknown": {
+    "schema": "tools/shelf_keys.result",
+    "keyword": "enum",
+    "path": "/keys/0/app/via"
+  },
+  "cite-input-page-version-zero": {
+    "schema": "tools/shelf_cite.input",
+    "keyword": "minimum",
+    "path": "/pages/0/version"
+  },
+  "get-result-not-found-with-research": {
+    "schema": "tools/shelf_get.result",
+    "keyword": "oneOf",
+    "path": ""
+  },
+  "contribute-input-finding-without-version": {
+    "schema": "tools/shelf_contribute.input",
+    "keyword": "dependentRequired",
+    "path": ""
+  },
+  "contribute-input-work-not-https": {
+    "schema": "tools/shelf_contribute.input",
+    "keyword": "pattern",
+    "path": "/work"
+  },
+  "article-queue-input-limit-too-high": {
+    "schema": "tools/shelf_article_queue.input",
+    "keyword": "maximum",
+    "path": "/limit"
   }
 }

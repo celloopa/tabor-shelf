@@ -1,3 +1,4 @@
+import { mp4 } from "./fixtures/video.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,7 +14,7 @@ test('local spool commit: image/video bytes, Range, stored MIME, access, caps, d
   try {
     const item = h.shelf.save({ actor: h.owner, text: 'Synthetic local attachments' }).item!;
     const path = `/v1/items/${item.id}/files`;
-    for (const bytes of [png(), Buffer.from('0000ftypisom000000000000')]) {
+    for (const bytes of [png(), mp4()]) {
       const r = await h.app.request(path, { method: 'POST', headers: { authorization: `Bearer ${h.keys.owner}`, 'content-type': 'text/plain' }, body: new Uint8Array(bytes) });
       assert.equal(r.status, 201);
       const file = await r.json() as any;

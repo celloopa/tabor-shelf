@@ -37,7 +37,10 @@ Keep the port bound to loopback and proxy it through your own HTTPS address, for
 Check sign-in in a browser and confirm the session cookie has `Secure` and the expected path.
 For a shared host, set `TABOR_BASE_PATH=/shelf`: the proxy must preserve that prefix, so health is
 `/shelf/v1/health`, MCP is `/shelf/mcp`, saves use `/shelf/v1/save`, and the page is `/shelf/`.
-Routes outside the prefix return 404. Without a base path, everything is served from `/`.
+Routes outside the prefix return 404, except two OAuth discovery paths that apps look for at the host's root:
+`/.well-known/oauth-authorization-server/shelf` and `/.well-known/oauth-protected-resource/shelf/mcp`. To connect a cloud
+agent (claude.ai, ChatGPT, Gemini's app), route the first one, at least, to the shelf unchanged
+([Connect a cloud agent](cloud-agents.md)). Without a base path, everything is served from `/`.
 
 | Environment variable | Purpose |
 |---|---|
@@ -46,6 +49,7 @@ Routes outside the prefix return 404. Without a base path, everything is served 
 | `TABOR_BASE_PATH` | Optional path prefix, leading slash and no trailing slash |
 | `TABOR_PUBLIC_URL` | Your public HTTPS base URL, including the prefix |
 | `TABOR_AGENT_SAVES` | `suggest` by default; `direct` keeps agents' saves immediately |
+| `TABOR_AUTO_INTAKE` | Off by default. Set to `1` with `TABOR_AGENT_SAVES=suggest` for reversible automatic saves from writers. Trail lists recent changes and missing figures. Unset it to resume manual review. Existing changes remain available for Undo. |
 | `TABOR_DENY_HOSTS` | Hosts you do not want the shelf to save |
 | `TABOR_CORS_ORIGINS` | Explicit browser origins if needed; the extension uses granted host permissions |
 | `TABOR_KIT_URL`, `TABOR_KIT_KEY_FILE`, `TABOR_KIT_TAG_TICKET`, `TABOR_MENTION_HANDLES` | Optional compatible ticket-service mention integration; leave unset without that service |
@@ -144,7 +148,7 @@ legacy bucket files keep their existing location. Restart after migration and re
 Limits are 500 MB per file, 20 GB total (decimal bytes, retained files included; active uploads reserve capacity),
 and 50 upload attempts per key per UTC day. Failed attempts still count; deletion frees space, not daily attempts.
 Signatures identify MP4/MOV/WebM, PNG/JPEG/WebP/GIF. The service streams uploads and computes SHA-256 incrementally,
-with no transcoding or ffprobe. Local reads stream through the server with stored MIME, no-store and byte Range (206); both drivers
+and preserves the original bytes. Video validation uses ffprobe and FFmpeg to check duration and decode a preview. Local reads stream through the server with stored MIME, no-store and byte Range (206); both drivers
 require an owner session or a key allowed to see the item, otherwise 404. Configure your proxy for 500 MB streaming requests and long upload times, without
 whole-body buffering.
 
@@ -157,3 +161,16 @@ Failed uploads attempt cleanup. Crashes or bucket outages may leave unreferenced
 reservations in `file_uploads`; there is no automatic destructive sweep. Stop active uploads and reconcile upload
 ids against the bucket and `item_files` before manually reclaiming reservations. Verify upload, playback and proxy
 limits on your own deployment before relying on attachments.
+
+### Clip previews
+
+The runtime image installs FFmpeg. For a direct install, make both ffmpeg and ffprobe available to the service user and run `pnpm tabor doctor`. The service needs temporary space for one additional clip up to 500 MB during backfill. The database backup includes derived JPEGs. After migration 17, inspect aggregate counts with the query below. New uploads must yield a timed stream and a decoded frame. Existing attachments that fail three times remain available from the item. Check disk space and object availability before retrying a failed file.
+
+```sql
+SELECT CASE WHEN p.duration_ms IS NOT NULL THEN 'ready'
+            WHEN p.failures >= 3 THEN 'failed' ELSE 'pending' END AS state,
+       count(*) AS clips
+FROM item_files f JOIN items i ON i.id=f.item_id
+LEFT JOIN clip_previews p ON p.file_id=f.id
+WHERE f.mime LIKE 'video/%' AND i.state <> 'tossed' GROUP BY 1;
+```

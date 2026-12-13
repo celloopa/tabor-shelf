@@ -2,6 +2,7 @@
 
 Tabor shelf runs on your own computer or [server](deploy.md). You need Linux or macOS (Windows through WSL),
 git, curl, Node 24 or newer (tested on 24 and 26) and pnpm 11, about 1.5 GB of disk, and about 300 MB of free memory while it runs.
+Video uploads require ffmpeg and ffprobe on PATH. The Docker image includes both. On macOS use `brew install ffmpeg`. Debian and Ubuntu provide them in the `ffmpeg` package.
 Install pnpm separately if needed (`npm install -g pnpm@11`); the installer can also enable it through corepack
 when available. The first dependency download is about 500 MB and can sit quietly for several minutes.
 
@@ -75,7 +76,8 @@ Check `claude mcp list`; `/mcp` inside a session lists the shelf tools.
 Other MCP clients need the URL `http://127.0.0.1:8787/mcp`, streamable HTTP transport, and the header
 `Authorization: Bearer <your-key>`. Responses are JSON, with no SSE stream; a missing or invalid key gets 401.
 Cloud clients need a reachable HTTPS address; loopback is only available on the computer running the shelf.
-If a connector form offers no header field, it cannot connect directly to this shelf's bearer authentication.
+Claude.ai, ChatGPT and Gemini's app sign in with OAuth and your Allow on the shelf's own page: see
+[Connect a cloud agent](cloud-agents.md).
 
 For Claude Desktop, a local bridge such as `mcp-remote` can adapt an HTTP endpoint. This example requires that bridge
 and has not been verified here; put the real header only in your private client config:

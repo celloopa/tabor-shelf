@@ -191,3 +191,27 @@ test("shutdown commits every review still in its undo window, for every session;
   assert.equal((await h.post("/review/undo", phone, { token })).status, 409);
   assert.equal(state(ids[3]!), "suggested");
 });
+
+test("junk sign-ins from one caller don't lock the owner out from another (APP-110)", async (t) => {
+  const clock = { t: Date.parse("2026-11-30T12:00:00Z") };
+  const a = boot(tempDb(t), clock);
+  const key = ownerKey(a.shelf);
+  const viaProxy = (ip: string) => ({ incoming: { socket: { remoteAddress: "::ffff:127.0.0.1" } }, ip });
+  const attempt = async (ip: string, k: string) => {
+    const env = viaProxy(ip);
+    const r = (p: string, init: RequestInit & { cookie?: string } = {}) => {
+      const headers = new Headers(init.headers);
+      if (init.cookie) headers.set("cookie", init.cookie);
+      headers.set("x-forwarded-for", env.ip);
+      return a.app.request(`${BASE}${p}`, { ...init, headers }, env);
+    };
+    const g = await r("/signin");
+    const pre = /name="pre" value="([^"]+)"/.exec(await g.text())![1]!;
+    const preCookie = g.headers.getSetCookie().find((c) => c.startsWith("tabor_pre="))!.split(";")[0]!;
+    return r("/signin", { method: "POST", cookie: preCookie, headers: { "content-type": "application/x-www-form-urlencoded", origin: BASE }, body: new URLSearchParams({ pre, key: k }).toString() });
+  };
+  let limited = false;
+  for (let i = 0; i < 15; i++) if ((await attempt("203.0.113.9", "tabor_junk")).status === 429) limited = true;
+  assert.ok(limited, "the junk caller is limited");
+  assert.equal((await attempt("198.51.100.7", key)).status, 303, "the owner from another address still signs in");
+});

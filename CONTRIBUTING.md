@@ -4,7 +4,7 @@ Bug reports, docs fixes and small, focused changes are welcome.
 
 ## Set up
 
-You need Linux or macOS (Windows through WSL), git, Node 24 or newer and pnpm 11. The tests also need Python 3
+You need Linux or macOS (Windows through WSL), git, Node 24 or newer and pnpm 11. The tests also need FFmpeg (ffmpeg and ffprobe) and Python 3
 (for the iPhone shortcut check); shellcheck is optional.
 
 ```bash
@@ -25,7 +25,7 @@ npm test
 ```
 
 Pull requests don't run these automatically yet, so run them yourself and say so in the pull request.
-`scripts/cold-run.sh` checks a fresh install from start to file readback.
+`scripts/cold-run.sh` checks a fresh install through file readback and the research example in the agent guide.
 
 ## Code
 

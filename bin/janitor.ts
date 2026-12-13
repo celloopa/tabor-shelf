@@ -2,6 +2,7 @@
 //   janitor propose [--dry-run]          read every kept item, propose a fresh board set once (waits for the owner's approval)
 //   janitor file [--dry-run] [--loop]    file kept items that are in no current board; --loop repeats every 2 minutes
 //   janitor leftovers                    the kept items judged to fit no current board, with the model's reasons
+//   janitor edit [--dry-run]             draft an article for every original that has none (APP-131)
 // It reaches the shelf only over MCP (HTTP) with its own key (shelf:read,shelf:curate). Auth for the model is the
 // machine's Claude Code login. The key is read once at start and never printed: every line out is scrubbed of it.
 import { mkdirSync, readFileSync } from "node:fs";
@@ -9,8 +10,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { JanitorConfigError, LOOP_MS, loadConfig, type ShelfKey } from "../src/agents/janitor/config.ts";
-import { filePass, runFile, runLeftovers, runPropose, type QueryFn } from "../src/agents/janitor/run.ts";
+import { EDIT_HOOK_EVERY_MS, JanitorConfigError, LOOP_MS, loadConfig, type ShelfKey } from "../src/agents/janitor/config.ts";
+import { errorCode } from "../src/agents/janitor/editor-pass.ts";
+import type { NeonJsonFn } from "../src/agents/janitor/neon-boards.ts";
+import { editHookPass, filePass, runEdit, runFile, runLeftovers, runPropose, type QueryFn } from "../src/agents/janitor/run.ts";
 import { nextWaitMs } from "../src/agents/janitor/state.ts";
 import { shelfClient } from "../src/agents/janitor/shelf.ts";
 
@@ -19,27 +22,39 @@ export const HELP = `janitor: sorts the Tabor shelf into boards.
   janitor propose [--dry-run]          propose a fresh board set from every kept item (the owner approves it once)
   janitor file [--dry-run] [--loop]    file kept items that are in no current board (--loop: every 2 minutes)
   janitor leftovers                    list the kept items judged to fit no current board, with reasons
+  janitor edit [--dry-run]             draft a readable article for every research original that has none
 
   file skips items already judged to fit no board (until they are 14 days old or a new set is approved), so a quiet
   loop doesn't call the model. --loop prints one JSON line per pass and backs off 1, 5, then 15 minutes on errors.
 
+  edit runs the editor on Neon over the shelf's article queue and saves each draft against the revision it read.
+  Originals judged not research are remembered by id and revision (TABOR_JANITOR_EDIT_STATE, default beside the
+  leftovers file) and not offered again until they change. With TABOR_JANITOR_EDIT=1 and the neon provider,
+  file --loop also drafts at most 2 articles about every 15 minutes (its own 2-minute timer is unchanged).
+
   --dry-run   the model plans with read tools only and prints what it would do; nothing is written
+              (edit --dry-run reads the queue and counts what it would draft, without calling the model)
   --debug     print the Agent SDK's stderr (scrubbed of the key)
 
   Env: TABOR_SHELF_URL (required), TABOR_JANITOR_KEY_FILE (required; a shelf:read,shelf:curate key),
-  TABOR_JANITOR_MODEL (default claude-sonnet-5-5), TABOR_JANITOR_MAX_TURNS (30), TABOR_JANITOR_MAX_ITEMS (500),
-  TABOR_JANITOR_STATE (default ~/.local/share/tabor-shelf/janitor-state.json), TABOR_JANITOR_RECONSIDER_DAYS (14).
-  The model runs on this machine's Claude Code login.`;
+  TABOR_JANITOR_PROVIDER (claude or neon; default claude), TABOR_JANITOR_MODEL (default claude-sonnet-5-5, or
+  gemini-4-neon-medium in neon mode), TABOR_JANITOR_MAX_TURNS (30), TABOR_JANITOR_MAX_ITEMS (500),
+  TABOR_JANITOR_STATE (default ~/.local/share/tabor-shelf/janitor-state.json), TABOR_JANITOR_RECONSIDER_DAYS (14),
+  TABOR_JANITOR_EDIT (1: the loop's article hook, neon only), TABOR_JANITOR_EDIT_STATE.
+  Claude mode runs on this machine's Claude Code login; neon mode uses a bounded no-tools board planner.`;
 
 export interface Io {
   env: Record<string, string | undefined>;
   readFile: (path: string) => string;
   fetch: typeof fetch;
   query: QueryFn;
+  neonJson?: NeonJsonFn | undefined;
   out: (s: string) => void;
   err: (s: string) => void;
   sleep: (ms: number) => Promise<void>;
   cwd: string;
+  /** The clock for the loop's edit hook (tests); Date.now by default. */
+  now?: () => number;
 }
 
 export async function main(argv: string[], io: Io): Promise<number> {
@@ -59,7 +74,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     out(HELP);
     return parsed.values.help ? 0 : 2;
   }
-  if (mode !== "propose" && mode !== "file" && mode !== "leftovers") {
+  if (mode !== "propose" && mode !== "file" && mode !== "leftovers" && mode !== "edit") {
     err(`janitor: unknown mode ${mode.slice(0, 40)} (janitor --help)`);
     return 2;
   }
@@ -68,7 +83,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   if (parsed.values["dry-run"] && mode === "leftovers") {
-    err("janitor: leftovers only reads; --dry-run is for propose and file");
+    err("janitor: leftovers only reads; --dry-run is for propose, file and edit");
     return 2;
   }
   try {
@@ -78,6 +93,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       config,
       call: shelfClient(config.shelfUrl, config.key, io.fetch),
       query: io.query,
+      neonJson: io.neonJson,
       out,
       debug: parsed.values.debug ? (s: string) => io.err(s) : undefined,
       cwd: io.cwd,
@@ -85,8 +101,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
     const dryRun = !!parsed.values["dry-run"];
     if (mode === "propose") return await runPropose(deps, dryRun);
     if (mode === "leftovers") return await runLeftovers(deps);
+    if (mode === "edit") return await runEdit(deps, dryRun);
     if (!parsed.values.loop) return await runFile(deps, dryRun);
     let errorsInARow = 0;
+    const clock = io.now ?? Date.now;
+    const editHook = config.editHook && config.provider === "neon";
+    if (config.editHook && !editHook) err("janitor: TABOR_JANITOR_EDIT is for the neon provider; the edit hook is off");
+    let lastEdit = -Infinity;
     for (let pass = 1; ; pass++) {
       const at = new Date().toISOString();
       try {
@@ -98,6 +119,18 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const wait = nextWaitMs(errorsInARow, LOOP_MS);
         out(JSON.stringify({ pass, at, error: true, retryInMinutes: wait / 60_000 }));
         err(`janitor: ${e instanceof Error ? e.message : "something went wrong"}; trying again in ${wait / 60_000} minute${wait === 60_000 ? "" : "s"}`);
+      }
+      // The edit hook keeps its own pace: at most one pass every 15 minutes, counted from its start whether it worked
+      // or not, so a failing original or a down editor never makes the loop spin. Its errors never touch the
+      // filing backoff, and it prints codes and counts only.
+      if (editHook && clock() - lastEdit >= EDIT_HOOK_EVERY_MS) {
+        lastEdit = clock();
+        try {
+          const s = await editHookPass(deps, dryRun);
+          out(JSON.stringify({ pass, edit: true, generated: s.generated, saved: s.saved, unchanged: s.unchanged, notResearch: s.notResearch, failed: s.failed, ...(s.stopped ? { stopped: s.stopped } : {}) }));
+        } catch (e) {
+          out(JSON.stringify({ pass, edit: true, error: errorCode(e) }));
+        }
       }
       await io.sleep(nextWaitMs(errorsInARow, LOOP_MS));
     }

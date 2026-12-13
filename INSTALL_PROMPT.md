@@ -16,6 +16,8 @@ Your shell may not keep variables between commands, so start each command from s
 
 1. Check: Linux, macOS or WSL; git, curl; node -v is 24 or newer; pnpm -v is 11 or newer (if pnpm is missing and
    corepack exists, the installer enables it; otherwise npm install -g pnpm@11). About 1.5 GB of free disk.
+   Check ffmpeg -version and ffprobe -version for clip uploads and doctor. If either is missing, ask before
+   installing the ffmpeg package. Do not open a public tunnel for this local setup.
 
 2. Clone (if ~/tabor-shelf already exists, check what it is and reuse it only if it's this repo):
      cd ~
@@ -24,9 +26,9 @@ Your shell may not keep variables between commands, so start each command from s
 
 3. Pick a port. If $TH/.env exists, a shelf was installed before: keep it, its data and the TABOR_PORT in that file,
    and if its health check (step 4) already answers, go to step 5. Otherwise use 8787, or if
-   curl -s http://127.0.0.1:8787/ gets any answer, another free port. Then install (several minutes with no output;
+   curl -s http://127.0.0.1:8787/ gets any answer, another free port. Set PORT to that port number in the same shell. Then install (several minutes with no output;
    allow a 10 minute timeout, or run it in the background and wait for it to finish):
-     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 TABOR_PORT=8787 scripts/install.sh --no-start
+     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 TABOR_PORT="$PORT" scripts/install.sh --no-start
 
 4. Start the shelf so it keeps running after your command ends, then check it:
      TABOR_HOME="$TH" node -e 'const fs=require("fs"),log=fs.openSync(process.env.TABOR_HOME+"/server.log","a");require("child_process").spawn(process.execPath,["--experimental-strip-types","--no-warnings","bin/serve.ts"],{detached:true,stdio:["ignore",log,log]}).unref()'

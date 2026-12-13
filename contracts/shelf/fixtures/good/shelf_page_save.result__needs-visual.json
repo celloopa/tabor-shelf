@@ -1,0 +1,15 @@
+{
+  "id": "01JZ0000000000000000000007",
+  "url": "https://example.com/shelf/p/01JZ0000000000000000000007",
+  "ticket": "APP-291",
+  "evidence": {
+    "needsVisual": true,
+    "saved": true,
+    "message": "Saved as sent. This reads as visual research but has no captioned figure, so automatic selection may leave it out.",
+    "republish": {
+      "method": "PUT",
+      "path": "/v1/pages/01JZ0000000000000000000007",
+      "url": "https://example.com/shelf/v1/pages/01JZ0000000000000000000007"
+    }
+  }
+}

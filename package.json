@@ -21,6 +21,7 @@
     "@anthropic-ai/claude-agent-sdk": "0.3.333",
     "@types/node": "^24.19.2",
     "json-schema-to-typescript": "^15.0.4",
+    "playwright": "1.64.1",
     "typescript": "^5.9.3"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@huggingface/transformers": "^4.3.2",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "hono": "^4.13.23"
+    "hono": "^4.13.23",
+    "sharp": "0.35.6"
   }
 }

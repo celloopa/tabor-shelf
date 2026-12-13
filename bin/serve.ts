@@ -22,14 +22,17 @@
 //   TABOR_MODEL_DIR       MiniLM's model files (meaning search, and in-process enrichment)
 //   TABOR_ENRICH_INPROCESS=1   run the enrichment worker here
 // Migrations run at start: the store's, the mention outbox's and the citations table.
+// Every minute, when files are on, the picture pass fetches up to 10 link pictures enrichment queued (APP-103); links
+// enriched before that are looked at only by `tabor pictures backfill`, never here.
 // SIGTERM or SIGINT commits the page's waiting reviews, closes the server (10 s at most) and the store, then exits.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { knownHandles, migrateMentions, queueMentions, createSender, startMentionWorker } from "../src/mentions/index.ts";
+import { cancelQueued, knownHandles, leftQueued, migrateMentions, queueMentions, createSender, startMentionWorker } from "../src/mentions/index.ts";
 import { home, storageOptions } from "../src/setup/config.ts";
-import { fileConfig } from "../src/store/files.ts";
+import { fileConfig, ItemFiles } from "../src/store/files.ts";
+import { ItemPictures } from "../src/store/pictures.ts";
 import { createApp } from "../src/server/app.ts";
 import { checkBasePath } from "../src/server/page/index.ts";
 import { migrateCitations } from "../src/server/citations.ts";
@@ -86,17 +89,21 @@ export function build(env: Record<string, string | undefined> = process.env) {
     ticketUrl: env.TABOR_TICKET_URL,
     resolver: createShortLinkResolver(),
     embedder: { model: model.model, dims: model.dims },
-    mentions: { queue: (input) => queueMentions(shelf.db, { ...input, known }), kick: () => void worker.kick() },
+    mentions: { queue: (input) => queueMentions(shelf.db, { ...input, known }), kick: () => void worker.kick(), cancel: (prefix) => cancelQueued(shelf.db, prefix), told: (prefix) => leftQueued(shelf.db, prefix) > 0 },
     log,
   });
-  return { app, shelf, worker, model, log, basePath, commit };
+  const files = new ItemFiles(shelf, storageOptions(env, env.TABOR_DB, log));
+  const pictures = files.driver ? new ItemPictures(files) : null;
+  return { app, shelf, worker, model, log, basePath, commit, pictures };
 }
+
+const PICTURE_PASS_MS = 60_000;
 
 async function main(): Promise<void> {
   const envFile = join(home(), '.env');
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const env = process.env;
-  const { app, shelf, worker, model, log, basePath, commit } = build(env);
+  const { app, shelf, worker, model, log, basePath, commit, pictures } = build(env);
   const port = Number(env.TABOR_PORT ?? 8787);
   const hostname = env.TABOR_HOST ?? "127.0.0.1";
   const stop = new AbortController();
@@ -114,6 +121,27 @@ async function main(): Promise<void> {
       log({ kind: "shelf_enrich_stopped", error: err instanceof Error ? err.name : "unknown" });
     });
   }
+  // A single bounded pass recovers old clips on restart without competing
+  // with foreground reads or contacting the original web site.
+  let decoding = false;
+  const previewPass = pictures && setInterval(async () => {
+    if (decoding) return;
+    decoding = true;
+    try {
+      const state = await pictures.files.prepareClip();
+      if (state !== "idle") log({ kind: "shelf_clip", state });
+    } catch { log({ kind: "shelf_clip_error" }); }
+    finally { decoding = false; }
+  }, 10_000);
+  previewPass?.unref();
+  let picturing = false;
+  const picturePass = pictures && setInterval(() => {
+    if (picturing) return;
+    picturing = true;
+    pictures.fetchPending(10).then((n) => { if (n.done + n.failed > 0) log({ kind: "shelf_pictures", ...n }); },
+      (err) => log({ kind: "shelf_pictures_error", error: err instanceof Error ? err.name : "unknown" })).finally(() => { picturing = false; });
+  }, PICTURE_PASS_MS);
+  picturePass?.unref();
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
   function shutdown(signal: string): void {
@@ -123,6 +151,8 @@ async function main(): Promise<void> {
     log({ kind: "shelf_shutdown", signal, flushedReviews: flushed });
     stop.abort();
     worker.stop();
+    if (picturePass) clearInterval(picturePass);
+    if (previewPass) clearInterval(previewPass);
     const done = () => {
       app.page.pending.flushAll();
       try { shelf.close(); } catch { /* already closed */ }

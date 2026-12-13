@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_uses.input.schema.json",
+  "title": "ShelfUsesInput",
+  "description": "See which work used this item, who cited it and when, newest first. For a versioned research citation, check page.stale and the current index of each finding. Includes the item's reuse status and any owner correction. An item this key can't see returns notFound.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:read",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id"],
+  "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The item's id." }
+  }
+}

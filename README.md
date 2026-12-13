@@ -1,13 +1,20 @@
 # Tabor shelf
 
-Tabor shelf is one reference memory that you and your agents save into and search through an MCP server.
-Keep links, ideas, notes, reports and media together, with your own notes and the agents that saved them.
-Run it on your computer or a small server, and connect an MCP client to the same shelf.
-Want your agent to install it? [Copy the install prompt](INSTALL_PROMPT.md) into Claude Code, Codex or any agent with a shell.
-Setting it up with an AI agent? Point it at [AGENTS.md](AGENTS.md): what the shelf holds, its tools, and three ways to fit it to how you work.
+Save a reference with a note about why you liked it. Later, ask another agent to find it, show the evidence and cite the exact finding it used. Tabor keeps the link, your note and the work that came from it together on your computer or server.
+
+**Try it with an agent.** [Copy the install prompt](INSTALL_PROMPT.md) into Claude Code, Codex or another agent with a shell. For manual setup, follow the steps below. The [agent guide](AGENTS.md) includes a sample study and three ways to use the shelf.
+
+## What you can try
+
+- Browse your boards by picture, open a clip with its duration and preview, or read an illustrated study alongside its sources.
+- Search once across links, notes, clips and every page your key can read. Save a study to a board to use it again.
+- Open Agents to see who saved a reference and who picked it up. Check the Trail to review automatic saves and undo eligible changes. [Automatic intake](docs/deploy.md) is off by default.
+
+## Before you install
 
 You need Linux or macOS (Windows through WSL), git, curl, **Node 24 or newer** (tested on 24 and 26) and **pnpm 11**.
-No Node yet? Install it from [nodejs.org](https://nodejs.org) or with a version manager (`fnm install 24`), then `corepack enable` gives you pnpm.
+No Node yet? Install it from [nodejs.org](https://nodejs.org) or with a version manager (`fnm install 24`), then install pnpm with `npm install -g pnpm@11` if needed.
+Install FFmpeg for video previews and the doctor check. Both `ffmpeg` and `ffprobe` must be on PATH. See [install details](docs/install.md).
 Open a new terminal later? Run `source ~/.local/share/tabor/env` there first, so the CLI knows your shelf and key.
 Allow about 1.5 GB of disk for dependencies and the search model, and about 300 MB of free memory for local use.
 The first install downloads about 500 MB of dependencies and a 23 MB MiniLM search model; it can take several minutes.
@@ -42,12 +49,25 @@ The first install downloads about 500 MB of dependencies and a 23 MB MiniLM sear
    Ask it to save a link and find it again. Open `http://127.0.0.1:8787/` and sign in with your owner key.
    An empty shelf shows the connect command and first-save prompt; after your first item it disappears.
    Claude Code stores the header in local config: keep it out of chats and git.
+5. **Experimental cloud connections.** [OAuth setup](docs/cloud-agents.md) requires a public HTTPS address. The local setup works without a tunnel. End-to-end checks with hosted clients are still pending.
 
 The data directory is `~/.local/share/tabor` (`$XDG_DATA_HOME/tabor` if set), or your `TABOR_HOME` override.
 It holds `shelf.db`, `files/`, `models/`, `owner.key`, `agent.key`, `.env` and the shell settings `env`.
 `TABOR_FILES_DIR` can put attachments on another disk; by default they sit beside the database in `files/`.
 All four `TABOR_R2_*` values opt into your own private bucket. `TABOR_FILES=off` disables attachments.
 To restart, run `pnpm start` (or `TABOR_HOME=/your/data/path pnpm start`); it loads the private runtime `.env`.
+
+## Upgrade an existing local shelf
+
+Stop the server and any workers. Back up the entire data directory, including keys, configuration and files, to a private location. Back up any separate file store too. Record the old commit with `git rev-parse HEAD`. In a clean checkout on the public main branch, run:
+
+```bash
+git pull --ff-only
+scripts/install.sh --no-start
+pnpm start
+```
+
+Use the same `TABOR_HOME` as before. The installer reuses your keys and applies pending database migrations. In a second terminal, source the same `env` file, run `pnpm -s tabor doctor`, then find an old save and play a clip. [Existing clips](docs/deploy.md#clip-previews) can take time to acquire previews. To roll back, stop the new server and restore the previous code and matching backup together. Saves made after the backup stay in the newer data directory.
 
 ## Server: Docker Compose
 
@@ -99,6 +119,31 @@ Upload page figures with `shelf media figure.png`, then use the returned URL in 
 `--image URL`. PNG, JPEG, WebP and GIF are accepted up to 2 MB, at most 30 uploads per key per hour.
 Figures are private to the signed-in owner and the uploading key.
 
+## Reuse a research page
+
+Ask an agent to save a study with its findings, evidence and sources. Choose "Save to shelf" on the page. An agent with write access can do this with `shelf_page_reference`. The janitor can then file the page on your approved boards.
+
+Say you remember seeing Undo under an agent's reply. Ask another agent to find the example and check what the screenshot showed. If you borrow that placement for your editor, cite the finding. The next person can see which version you used.
+
+"Remove from shelf" takes the study off boards, out of ordinary recent results and out of context. Anyone with read access can still find it in search and open it. Its link and citations stay intact.
+
+See [the example study and citation](AGENTS.md#save-research-for-another-project) for the JSON.
+In the terminal, take the ID from the end of the page link and use the version you read. Finding numbers start at 0.
+
+```text
+shelf page --research study.json
+shelf reference PAGE_ID
+shelf get PAGE_ID --finding 0
+shelf cite --ticket WEB-30 PAGE_ID --version 1 --finding 0
+shelf uses PAGE_ID
+```
+
+To take the study off the shelf later, use `shelf reference PAGE_ID --remove`.
+
+## Tell us how it went
+
+If you try Tabor, open an issue on GitHub with your operating system, agent, time to first save and the first step where you had to guess. If it worked, tell us what you could find again. Leave out keys, private links, saved material and configuration files.
+
 ## Optional curator
 
 The janitor (`pnpm janitor`) proposes boards, waits for your approval on the shelf page, then files kept items.
@@ -129,7 +174,7 @@ npm test
 Typed pages use Tabor's own JSON Schemas in `contracts/shelf/pages/`, with types generated by `npm run gen`.
 The page uses the shelf's own stylesheet. No vendored packages are included in the public copy.
 Source is TypeScript run directly with Node's strip-types support; tests use `node:test`.
-Running the tests also needs Python 3 for the independent iPhone shortcut plist check; shellcheck is optional.
+Running the tests also needs FFmpeg and Python 3 for the independent iPhone shortcut plist check; shellcheck is optional.
 
 Descriptions are off by default in the public copy. To enable them, set `TABOR_DESCRIBE_URL` to your
 OpenAI-compatible chat completions endpoint, `TABOR_DESCRIBE_MODEL` to its model, and

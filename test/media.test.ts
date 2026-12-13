@@ -59,13 +59,13 @@ test('media: signature allowlist, declared type and 2 MB cap', async () => {
     }
     for (const mime of ['text/html', 'image/jpeg', 'image/svg+xml', 'application/octet-stream', '']) assert.equal((await h.upload(png(), h.keys.worker, mime)).status, 400);
     assert.equal((await h.upload(png(), h.keys.worker, 'IMAGE/PNG; charset=binary')).status, 201);
-    assert.equal((await h.upload(Buffer.from('GIF89a'), h.keys.worker, 'image/gif')).status, 201);
-    assert.equal((await h.upload(Buffer.from('RIFF0000WEBP'), h.keys.worker, 'image/webp')).status, 201);
+    assert.equal((await h.upload(Buffer.from('GIF89a'), h.keys.worker, 'image/gif')).status, 400);
+    assert.equal((await h.upload(Buffer.from('RIFF0000WEBP'), h.keys.worker, 'image/webp')).status, 400);
     const atLimit = Buffer.alloc(MEDIA_BYTES); png().copy(atLimit);
     assert.equal((await h.upload(atLimit)).status, 201);
     const overLimit = Buffer.concat([atLimit, Buffer.from([0])]);
     assert.equal((await h.upload(overLimit)).status, 413);
-    assert.throws(() => h.shelf.uploadMedia({ actor: h.owner, bytes: overLimit }), /at most 2 MB/);
+    await assert.rejects(() => h.shelf.uploadMedia({ actor: h.owner, bytes: overLimit }), /at most 2 MB/);
   } finally { h.close(); }
 });
 
@@ -87,11 +87,11 @@ test('media: rate and dedupe survive reopening the database', async () => {
   try {
     const key = shelf.mintKey({ name: 'synthetic-worker', handle: 'worker', scopes: ['shelf:page'] });
     let actor = shelf.authenticate(key)!;
-    const media = shelf.uploadMedia({ actor, bytes: png() });
-    for (let i = 1; i < 30; i++) shelf.uploadMedia({ actor, bytes: png() });
+    const media = await shelf.uploadMedia({ actor, bytes: png() });
+    for (let i = 1; i < 30; i++) await shelf.uploadMedia({ actor, bytes: png() });
     shelf.close(); shelf = new Shelf(config); actor = shelf.authenticate(key)!;
     assert.deepEqual(shelf.getMedia({ actor, id: media.id })?.bytes, new Uint8Array(png()));
-    assert.throws(() => shelf.uploadMedia({ actor, bytes: png() }), /30 uploads/);
+    await assert.rejects(() => shelf.uploadMedia({ actor, bytes: png() }), /30 uploads/);
   } finally { shelf.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -43,7 +43,7 @@ ENV NODE_ENV=production \
     TABOR_MODEL_DIR=/app/models
 # curl: hosting's own health probe (set in its UI, which then overrides HEALTHCHECK below) shells out to curl or wget,
 # and node:24-slim has neither; without it every deploy is marked unhealthy and rolled back (hosting-deploy notes).
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/lists/*
 # Code and model are root-owned and read-only to the app user; only /data is writable.
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=model /app/models ./models

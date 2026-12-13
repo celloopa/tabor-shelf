@@ -282,6 +282,50 @@ test("shelf_cite records citations for visible items, once per item and work; re
   assert.equal(rows.length, 2);
 });
 
+test("articles (APP-130): contribute with work, queue for a curate key with thirdParty, save at the revision", async () => {
+  const h = harness();
+  h.keys.janitor = h.shelf.mintKey({ name: "janitor", handle: "janitor", scopes: ["shelf:read", "shelf:curate"] });
+  const page = (await h.call("researcher", "shelf_page_save", { title: "Synthetic report", body: "# Report\n\nA synthetic Markdown report." })).out;
+  const c = await h.call("writer", "shelf_contribute", { id: page.id, text: "APP-20 used it for the card layout.", work: "APP-20" });
+  assert.equal(c.isError, false);
+  assertResult("shelf_contribute", c.out);
+  assert.equal(c.out.changed, true);
+  const read = (await h.call("reader", "shelf_get", { id: page.id })).out;
+  assertResult("shelf_get", read);
+  assert.equal(read.additions[0].work, "APP-20");
+  assert.equal(read.additions[0].by, "writer");
+  assert.ok(read.thirdParty.fields.includes("additions.text"));
+  const again = await h.call("writer", "shelf_contribute", { id: page.id, text: "APP-20 used it for the card layout.", work: "APP-20" });
+  assert.deepEqual(again.out, { id: c.out.id, changed: false });
+  // finding and version travel together; work must be a ticket key or an https link.
+  assert.equal((await h.call("writer", "shelf_contribute", { id: page.id, text: "x", work: "APP-20", finding: 0 })).out.error.code, "invalid");
+  assert.equal((await h.call("writer", "shelf_contribute", { id: page.id, text: "x", work: "APP-20", version: 1 })).out.error.code, "invalid");
+  assert.equal((await h.call("writer", "shelf_contribute", { id: page.id, text: "x", work: "http://example.com/x" })).out.error.code, "invalid");
+  assert.ok((await h.call("reader", "shelf_contribute", { id: page.id, text: "x", work: "APP-20" })).rpcError, "a read-only key doesn't list it");
+  // Only the owner and a curate key reach the queue and the save.
+  assert.ok((await h.call("researcher", "shelf_article_queue", {})).rpcError);
+  assert.ok((await h.call("researcher", "shelf_article_save", { id: page.id, revision: "a".repeat(64), title: "t", summary: "s", markdown: "m", changes: "" })).rpcError);
+  const q = await h.call("janitor", "shelf_article_queue", { limit: 10 });
+  assert.equal(q.isError, false);
+  assertResult("shelf_article_queue", q.out);
+  hasThirdParty(q.out, ["title", "text", "additions.text", "additions.work"]);
+  const src = q.out.items.find((i: any) => i.id === page.id);
+  assert.equal(src.kind, "report");
+  assert.ok(src.additions.some((x: any) => x.by === "writer" && x.work === "APP-20"));
+  assert.equal((await h.call("janitor", "shelf_article_queue", { limit: 11 })).out.error.code, "invalid");
+  const draft = { id: page.id, revision: src.revision, title: "Synthetic report, readable", summary: "A synthetic summary.", markdown: "# Synthetic\n\nBody.", changes: "" };
+  const saved = await h.call("janitor", "shelf_article_save", draft);
+  assert.equal(saved.isError, false, JSON.stringify(saved.out));
+  assertResult("shelf_article_save", saved.out);
+  assert.deepEqual(saved.out, { id: page.id, changed: true });
+  assert.deepEqual((await h.call("janitor", "shelf_article_save", draft)).out, { id: page.id, changed: false });
+  assert.ok(!(await h.call("janitor", "shelf_article_queue", {})).out.items.some((i: any) => i.id === page.id), "a current article leaves the queue");
+  // A new addition makes it due again, and the old revision is a conflict.
+  await h.call("researcher", "shelf_contribute", { id: page.id, text: "Also held in a synthetic page.", work: "https://example.com/work/synthetic" });
+  assert.equal((await h.call("janitor", "shelf_article_save", { ...draft, title: "Again" })).out.error.code, "conflict");
+  assert.ok((await h.call("owner", "shelf_article_queue", {})).out.items.some((i: any) => i.id === page.id));
+});
+
 test("a short link on the resolver's hosts is expanded before the save", async () => {
   const h = harness({ deps: { resolver: { handles: (u) => u.startsWith("https://t.co/"), resolve: async () => "https://x.com/sampleuser/status/1234567890" } } });
   const r = await h.call("researcher", "shelf_save", { url: "https://t.co/abc123" });

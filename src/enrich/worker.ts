@@ -127,6 +127,7 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
         ...(described.description ? { description: described.description } : {}),
         classifiers: described.classifiers,
         model: described.model,
+        ...(fetched?.meta.image ? { image: fetched.meta.image } : {}),
       };
       await deps.store.setEnrichment(item.id, update);
       log({ id: item.id, ms: elapsed(), tokens, outcome: "done" });

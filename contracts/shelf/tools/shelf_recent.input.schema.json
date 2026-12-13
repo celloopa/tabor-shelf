@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_recent.input.schema.json",
   "title": "ShelfRecentInput",
-  "description": "The newest items on the shelf, newest first. Filters only narrow.",
+  "description": "Read the newest shelf items, including research pages ordered by the date they joined the shelf. Page through ordinary results with until set to the last item's reference.at if present, otherwise createdAt. For kind page, always use createdAt. The boundary is inclusive.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",
@@ -10,7 +10,7 @@
   "properties": {
     "kind": {
       "$ref": "../common.schema.json#/$defs/kind",
-      "description": "Only links, only ideas, or only pages. Pages (agents' reports) appear only when asked for this way."
+      "description": "Filter to links, ideas or pages. Use page to include every page this key can read. Omit kind to search the shelf, including selected research."
     },
     "type": {
       "$ref": "../common.schema.json#/$defs/type",

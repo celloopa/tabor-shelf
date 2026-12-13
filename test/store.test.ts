@@ -59,7 +59,7 @@ test("property: 36 raw variants of one post from three savers make one item with
   assert.equal(item.url, normalizeUrl(variants[0]!).url);
 });
 
-test("save: created, added-saver, already-saved; an idea is always new; enrichment starts pending", () => {
+test("save: created, added-saver, already-saved; an identical shared idea is reused; enrichment starts pending", () => {
   const { shelf, researcher, writer } = makeShelf();
   const a = shelf.save({ actor: researcher, url: POST, note: "Springy easing notes.", for: ["writer"], tags: ["kit-lead"] });
   assert.equal(a.outcome, "created");
@@ -74,8 +74,8 @@ test("save: created, added-saver, already-saved; an idea is always new; enrichme
   const i1 = shelf.save({ actor: researcher, text: "A shelf that agents share." });
   const i2 = shelf.save({ actor: researcher, text: "A shelf that agents share." });
   assert.equal(i1.outcome, "created");
-  assert.equal(i2.outcome, "created");
-  assert.notEqual(i1.item!.id, i2.item!.id);
+  assert.equal(i2.outcome, "already-saved");
+  assert.equal(i1.item!.id, i2.item!.id);
   assertContractItem(i1.item);
 });
 

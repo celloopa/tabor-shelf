@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_board_items.input.schema.json",
   "title": "ShelfBoardItemsInput",
-  "description": "One board and its items, newest first, through the same read filter as every other read: a key other than the owner's never gets a private or tossed item. A board this key may not see answers not-found.",
+  "description": "Read one board and its items, including selected studies, newest first. Only entries this key can read appear. A hidden board returns not-found.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",
