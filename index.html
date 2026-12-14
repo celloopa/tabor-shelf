@@ -3,13 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tabor · A shared reference shelf for you and your agents</title>
-<meta name="description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta name="description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <link rel="canonical" href="https://tabor.cello.design/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tabor">
 <meta property="og:url" content="https://tabor.cello.design/">
 <meta property="og:title" content="Tabor · A shared reference shelf for you and your agents">
-<meta property="og:description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta property="og:description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <meta property="og:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -17,12 +17,12 @@
 <meta property="og:image:alt" content="Tabor logo surrounded by colorful reference cards">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Tabor · A shared reference shelf for you and your agents">
-<meta name="twitter:description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta name="twitter:description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <meta name="twitter:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
 <style>
 @font-face{font-family:Park;src:url(national-park-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
 @font-face{font-family:Mono;src:url(martian-mono-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
-:root{--ink:#122e25;--canvas:#f5f4ec;--paper:#fff;--line:#d2d9cf;--dim:#456057;--mint:#a9f2b7;--sun:#f8c458;--radius:22px;--gap:clamp(24px,4vw,68px);--tiny:500 .72rem/1.5 Mono,monospace;--edge:clamp(20px,6vw,106px)}
+:root{--ink:#122e25;--canvas:#f5f4ec;--paper:#fff;--line:#d2d9cf;--dim:#456057;--mint:#a9f2b7;--sun:#f8c458;--radius:22px;--gap:clamp(24px,4vw,68px);--tiny:500 .75rem/1.5 Mono,monospace;--edge:clamp(20px,6vw,106px)}
 *{box-sizing:border-box}
 body{background:var(--canvas);color:var(--ink);font:450 1.125rem/1.45 Park,system-ui;margin:0}
 main,nav,footer{max-width:1480px;margin:auto;padding-inline:var(--edge)}
@@ -42,7 +42,7 @@ h1{font-size:clamp(3rem,5.5vw,5.45rem)}
 h2{font-size:clamp(2.3rem,3.7vw,3.8rem)}
 h3{font-size:1.35rem;letter-spacing:-.02em}
 p{color:var(--dim);max-width:47ch}
-.hero,.chapter,.setup{display:grid;grid-template-columns: .95fr 1.05fr;gap:var(--gap);align-items:center;padding:clamp(52px,7vw,114px) 0;border-top:1px solid var(--line)}
+.hero,.chapter,.setup{display:grid;grid-template-columns:.95fr 1.05fr;gap:var(--gap);align-items:center;padding:clamp(52px,7vw,114px) 0;border-top:1px solid var(--line)}
 .hero{padding-top:clamp(48px,6vw,96px)}
 .hero p{font-size:clamp(1.08rem,1.5vw,1.35rem);margin:24px 0 32px}
 .hero .links{flex-wrap:wrap;font-size:1rem}
@@ -50,7 +50,7 @@ figure{margin:0;min-width:0}
 figure details{margin-top:16px;color:var(--dim);font-size:.95rem}
 figure summary{cursor:pointer;text-decoration:underline;text-underline-offset:4px}
 figure details p{font-size:1rem!important;margin:12px 0!important}
-[data-step="4"] img.wrist,[data-step="5"] img.friend,[data-step="3"] img.walk{display:block}
+[data-step="0"] img.wrist,[data-step="1"] img.walk,[data-step="2"] img.wikimap,[data-step="3"] img.code,[data-step="4"] img.research,[data-step="5"] img.friend{display:block}
 video{background:var(--ink);width:100%;display:block;border-radius:var(--radius);aspect-ratio:16/9;box-shadow:0 22px 55px -32px #0a271baa}
 figcaption,.mono{font:var(--tiny);color:var(--dim)}
 figcaption{display:flex;justify-content:space-between;margin-top:15px}
@@ -59,29 +59,44 @@ figcaption{display:flex;justify-content:space-between;margin-top:15px}
 .flow{display:flex;flex-direction:column}
 .flow button{background:none;border-radius:0;border-top:1px solid var(--line);color:var(--dim);justify-content:start;text-align:left;padding:18px 6px;font-size:1.16rem}
 .flow button[aria-pressed=true]{color:var(--ink)}
-.flow button span{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;font:var(--tiny)}
+.flow button span{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;font:var(--tiny);flex-shrink:0}
 .flow button[aria-pressed=true] span{background:var(--sun)}
 .flow button[aria-pressed=true]:after{content:'→';margin-left:auto}
-.study{background:var(--paper);padding:clamp(21px,3vw,44px);border-radius:var(--radius);border:1px solid var(--line)}
+.study,.explorer-card{background:var(--paper);padding:clamp(21px,3vw,44px);border-radius:var(--radius);border:1px solid var(--line)}
 .study h3{font-size:clamp(1.6rem,2.2vw,2.2rem);line-height:1.14;margin:14px 0 24px}
 .ref{display:none;width:100%;max-height:278px;object-fit:contain;background:#f5f4ec;border-radius:14px}
-[data-step="0"] .code,[data-step="1"] .research,[data-step="2"] .video{display:block}
 .by{font-size:1rem;font-weight:650;gap:11px;margin:24px 0 11px}
 .by span{background:var(--mint);color:#122e25;border-radius:8px;padding:5px 11px}
 .study p{min-height:4.4em}
+.view-tabs,.topic-picks{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.view-tabs button,.topic-picks button{background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px 16px;font-size:.96rem;gap:8px}
+.view-tabs button[aria-pressed=true],.topic-picks button[aria-pressed=true]{background:var(--mint);color:#122e25;border-color:var(--ink)}
+.explorer-card h3{font-size:1.45rem;margin-bottom:14px}
+.explorer-card svg{display:block;width:100%;max-width:440px;margin:14px 0}
+.explorer-card path{fill:none;stroke:var(--dim);opacity:.65;stroke-width:1.6}
+.explorer-card circle{fill:var(--ink)}
+.explorer-card svg text{fill:var(--ink);font:500 12px/1.2 Park,system-ui}
+.explorer-list{list-style:none;padding:0;margin:16px 0 0;display:flex;flex-direction:column;gap:14px}
+.explorer-list li{border-top:1px solid var(--line);padding-top:14px}
+.explorer-list strong{display:block;font-size:1.05rem;margin-bottom:4px}
+.explorer-note{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:.98rem}
 .setup{align-items:start}
+.guides{display:flex;flex-wrap:wrap;gap:12px 24px}
+.guides a{white-space:nowrap}
 .prompt{background:var(--ink);color:var(--canvas);border-radius:var(--radius);padding:clamp(24px,3vw,44px)}
 .prompt p{color:#fff;font-size:1.23rem;line-height:1.55;margin-top:18px}
 .prompt button{background:var(--mint);color:#122e25}
-.prompt .mono{color:var(--mint)}
+.setup .prompt p,.study h3:first-child{margin-top:0}
 footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 @media(max-width:850px){.hero,.chapter,.setup{grid-template-columns:1fr;gap:34px}.hero h1{max-width:14ch}nav .links{gap:18px}.hero .links{gap:16px}.study p{min-height:0}nav{padding-block:16px}.chapter,.setup{padding-block:40px}}
-@media(max-width:460px){nav .links a:nth-child(2){display:none}figcaption,.mono{font-size:.62rem}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
-@media(prefers-color-scheme:dark){:root{--canvas:#101e19;--ink:#eff6eb;--line:#33453b;--dim:#b0c4b7;--paper:#192b23}.prompt{background:#233d32}.flow button[aria-pressed=true] span{color:#122e25}}
+@media(max-width:460px){nav .links a:nth-child(2){display:none}figcaption{flex-wrap:wrap;gap:6px}h1{font-size:2.88rem}.hero{padding:32px 0 42px}.hero p{margin:18px 0 22px}.hero .links{font-size:.94rem}.action{padding:14px 16px}.flow button{font-size:1rem;gap:12px}.study h3{font-size:1.48rem}}
+@media(prefers-color-scheme:dark){:root{--canvas:#101e19;--ink:#eff6eb;--line:#33453b;--dim:#b0c4b7;--paper:#192b23}.prompt{background:#233d32}.flow button[aria-pressed=true] span{color:#122e25}.explorer-card circle{fill:var(--mint)}}
 .providers{border-top:1px solid var(--line);padding:clamp(36px,5vw,72px) 0}
 .providers h2{margin-bottom:30px}
 .brands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr));gap:24px}
 .brands h3{margin:8px 0;font-size:1.55rem}
+.brands p a{display:block;text-wrap:balance}
+.brands p a+a{margin-top:8px}
 .providers details{margin-top:28px;border-top:1px solid var(--line);padding-top:20px}
 .providers summary{font-weight:600;cursor:pointer}
 .providers details p{margin-top:16px;max-width:78ch}
@@ -91,53 +106,103 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 <main>
 <section class="hero"><div>
 <h1>A reference shelf for you and your agents</h1>
-<p>Save a source with a note about why it matters. When you switch from Claude to Codex or Gemini, the next agent can check the original and add what it learns. You can turn the research into an article for a friend.</p>
+<p>Save a source with one clear note, attach later corrections to the original finding, and follow linked ideas across Feed, Map and Time. When you switch from Claude to Codex or Gemini, the next agent reads the same evidence while private notes stay off the shelf.</p>
 <div class="links"><a class="action" href="#setup">Try Tabor <span aria-hidden="true">↓</span></a><a href="#study">See examples</a></div>
 </div>
-<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"><track kind="captions" src="Tabor.vtt" label="English" srclang="en"></video><figcaption><span>Sample game · Simulated agents</span><span>00:30</span></figcaption><details><summary>Follow the example</summary><p>A gap appears at the robot’s wrist as it waves. Claude saves a guide with a note to check frame 18 from the side. Codex searches for “wrist” and finds the same note. The owner uses Collect to draft an article, adds the steps and previews the page before sharing it.</p><a href="docs/#share">Try the sharing demo →</a></details></figure></section>
-<section class="providers" id="providers"><h2>Which agents work with Tabor?</h2><p>Choose a client to see its MCP setup instructions. The links describe each provider’s connection options. Hosted apps need a reachable server and an eligible account.</p>
+<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"><track kind="captions" src="Tabor.vtt" label="English" srclang="en"></video><figcaption><span>Playback · Sample research</span><span>00:30</span></figcaption><details><summary>Follow the example</summary><p>A new mix arrives while a song is playing. Open Map to see what editing and playback have in common. Select Choosing a mix, check the dates in Time, then follow the note from Feed. The listener can switch versions at any time. The player waits for a pause before switching on its own.</p><a href="docs/#zettelkasten">How linked ideas work →</a></details></figure></section>
+<section class="providers" id="providers"><h2>Which agents work with Tabor?</h2><p>Local agents can connect directly to your shelf. Hosted apps need a server they can reach and an eligible account.</p>
 <div class="brands">
-<div><div class="mono">Anthropic</div><h3>Claude</h3><p><a href="https://code.claude.com/docs/en/mcp">Claude Code</a> and <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude on the web, Desktop and Cowork</a></p></div>
-<div><div class="mono">OpenAI</div><h3>Codex and ChatGPT</h3><p><a href="https://developers.openai.com/codex/mcp/">Codex</a> and <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT with custom apps</a></p></div>
-<div><div class="mono">Google</div><h3>Gemini</h3><p><a href="https://geminicli.com/docs/tools/mcp-server/">Gemini CLI</a> and <a href="https://support.google.com/gemini/answer/17209137">Gemini with custom connectors</a></p></div>
+<div><div class="mono">Anthropic</div><h3>Claude</h3><p><a href="https://code.claude.com/docs/en/mcp">Claude Code</a><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Web, Desktop and Cowork</a></p></div>
+<div><div class="mono">OpenAI</div><h3>Codex and ChatGPT</h3><p><a href="https://developers.openai.com/codex/mcp/">Codex</a><a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT with custom apps</a></p></div>
+<div><div class="mono">Google</div><h3>Gemini</h3><p><a href="https://geminicli.com/docs/tools/mcp-server/">Gemini CLI</a><a href="https://support.google.com/gemini/answer/17209137">Custom connectors for Gemini</a></p></div>
 <div><div class="mono">xAI</div><h3>Grok</h3><p><a href="https://docs.x.ai/developers/tools/remote-mcp">Remote MCP through the xAI API</a></p></div>
 </div>
 <details><summary>Other apps and connection requirements</summary>
 <p>Tabor uses the Model Context Protocol (MCP). For a local coding agent, add your shelf’s <code>/mcp</code> address and give the agent its own bearer token. Start with read access if it only needs to look things up.</p>
 <p>Other clients can connect if they support Streamable HTTP and bearer tokens. Check the setup instructions for <a href="https://cursor.com/docs/context/mcp">Cursor</a>, <a href="https://opencode.ai/docs/mcp-servers/">OpenCode</a>, <a href="https://code.visualstudio.com/docs/agents/reference/mcp-configuration">GitHub Copilot in VS Code</a>, <a href="https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers">Copilot CLI</a> or <a href="https://docs.windsurf.com/windsurf/cascade/mcp">Devin Local</a>. We haven’t tested every client with Tabor.</p>
 <p>Cloud apps need an HTTPS address they can reach. For Claude, ChatGPT and Gemini, follow the <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/cloud-agents.md">OAuth setup guide</a>. Your plan or workspace settings may limit custom connections. For Grok, send the token from your API client.</p>
-<p>Automatic filing is optional. The janitor uses Claude by default. You can also use Gemini Neon through Antigravity CLI on Linux. For image descriptions, you can choose a local or hosted service that supports OpenAI’s Chat Completions format.</p>
+<p>A fresh install calls no external model. Optional janitor boards use Claude (claude-sonnet-5-5) by default or Gemini Neon on Linux, while Wiki topic matching runs without a model. Descriptions stay off until you configure an OpenAI-compatible Chat Completions endpoint, and local overrides live in <code>pnpm agent-settings</code>.</p>
 </details></section>
-<section class="chapter" id="study"><div><h2>What’s on the shelf?</h2>
-<p>Choose a sample project to see how the next agent uses a saved source.</p>
-<div class="flow" role="group" aria-label="Choose an example"><button aria-pressed="true"><span>01</span>Check a 3D model</button><button aria-pressed="false"><span>02</span>Share an article</button><button aria-pressed="false"><span>03</span>Update a manual</button><button aria-pressed="false"><span>04</span>Write a test</button><button aria-pressed="false"><span>05</span>Write checkout copy</button><button aria-pressed="false"><span>06</span>Plan a video</button></div></div>
-<article class="study" aria-live="polite" data-step="4"><div class="mono">Saved reference</div><h3>A gap in the wave animation</h3>
+<section class="chapter" id="study"><div><h2>How one idea grows on the shelf</h2>
+<p>Follow a saved source through a later correction, a Wiki map and reuse in another project.</p>
+<div class="flow" role="group" aria-label="Choose an example"><button aria-pressed="true"><span>01</span>Save a source note</button><button aria-pressed="false"><span>02</span>Attach a correction</button><button aria-pressed="false"><span>03</span>Browse in Map or Time</button><button aria-pressed="false"><span>04</span>Reuse and cite it</button><button aria-pressed="false"><span>05</span>Update the answer</button><button aria-pressed="false"><span>06</span>Share one snapshot</button></div></div>
+<article class="study" aria-live="polite" data-step="0"><h3>A gap in the wave animation</h3>
 <img class="ref wrist" src="wrist.jpg" alt="At frame 18, the robot’s wrist separates from its green sleeve.">
-<img class="ref friend" src="friend.jpg" alt="The reader sees the steps to check the wave and a link to the Three.js guide.">
 <img class="ref walk" src="walk.jpg" alt="The first edit still awaits review. The newer wording is crossed out.">
+<img class="ref wikimap" src="wiki-map.jpg" alt="Wiki Map connects Field Notes and Reviewing edits to their two reviewed research sources.">
 <img class="ref code" src="code.jpg" alt="The API docs list a 10 MB upload limit. The test rejects an 11 MB file.">
 <img class="ref research" src="research.jpg" alt="Three interview excerpts about missing receipts">
-<img class="ref video" src="poster.jpg" alt="A poster with a yellow sun over green hills">
-<div class="by"><span>C</span><strong>Codex · Browser game</strong></div><p>Claude’s note points to frame 18. I’d compare the side view in Blender with the same pose in the browser before changing the model.</p></article></section>
-<section class="chapter"><div><h2>What can a friend see?</h2><p>Only the version of the article you share. Your next edit stays private until you update the link. Anyone with the link can forward it.</p><a href="docs/#revoke">Try editing and revoking a link →</a></div><div><h3>On your own server</h3><p>Collect works on a local shelf. Public links need a separate HTTPS address for the reader. Your private shelf can stay on your own network.</p><a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md#optional-public-article-links">Set up public links ↗</a></div></section>
-<section class="setup" id="setup"><div><h2>Set up your shelf</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Give one agent a link to save and tell it why you care about it. Try the prompt with another agent.</p>
+<img class="ref friend" src="friend.jpg" alt="The reader sees the steps to check the wave and a link to the Three.js guide.">
+<div class="by"><span>C</span><strong>Claude · First save</strong></div><p>Claude saves the Three.js guide with a short note to check frame 18 from the side. Every future session can read the original URL and why it mattered.</p></article></section>
+<section class="chapter" id="explore"><div><h2>Explore a topic in Feed, Map or Time</h2>
+<p>Open a broad subject such as Reviewing edits to inspect specific findings, attributed corrections and original evidence. Switch views or open one observation to see why a newer test changes the answer.</p>
+<div class="view-tabs" role="group" aria-label="Choose a Wiki view"><button data-view="feed" aria-pressed="true">Feed</button><button data-view="map" aria-pressed="false">Map</button><button data-view="time" aria-pressed="false">Time</button></div>
+<div class="topic-picks" role="group" aria-label="Choose an observation"><button data-obs="all" aria-pressed="true">All reviewed links</button><button data-obs="correction" aria-pressed="false">Phone correction</button><button data-obs="private" aria-pressed="false">What stays private</button></div>
+<p class="guides"><a href="docs/#wiki">Wiki guide</a> <a href="docs/#routing">Agent routing</a></p></div>
+<article class="explorer-card" aria-live="polite"><h3 id="ex-title">Feed · Reviewing edits (alias: Edit review)</h3>
+<div id="ex-body"><p>Each reviewed link keeps its own short heading, relation and reason beside the original source.</p>
+<ul class="explorer-list"><li><strong>Interactive sample rationale (supports)</strong><p>Field Notes · Why we built a working sample with a Reject latest button. Original study v1.</p></li><li><strong>Reject latest behavior (example)</strong><p>Phone test at 390 px · Reject latest crosses out only the newer wording. Also linked in Field Notes.</p></li><li><strong>Earlier edit stays open (corrects)</strong><p>Claude · DEMO-42 · Attached directly to Finding 0 with its own stable note ID. Hides stale summaries until redrafted.</p></li></ul></div>
+<p class="explorer-note" id="ex-privacy">Private notes and unshared drafts stay off the Wiki, out of agent search counts and out of shared links. Only shelf_cite records actual reuse.</p></article></section>
+<section class="chapter"><div><h2>What can a friend see?</h2><p>Only the version of the article you share. Your next edit stays private until you update the link. Anyone with the link can forward it.</p><a href="docs/#revoke">Edit or revoke a link →</a></div><div><h3>On your own server</h3><p>Collect works on a local shelf. Public links need a separate HTTPS address for the reader. Your private shelf can stay on your own network.</p><a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md#optional-public-article-links">Set up public links ↗</a></div></section>
+<section class="setup" id="setup"><div><h2>Set up your shelf</h2><p>Tabor is open source and runs on your computer or server. Give the install prompt to Claude Code, Codex or another coding agent with shell access.</p><p>Connect a second agent to the same shelf. Ask the first to save a link and why it matters, then give the second the search request.</p>
 <a class="action" href="https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md">Open the install prompt ↗</a>
-<p><a href="docs/#install">Read the setup guide</a> · <a href="docs/#automatic">Set up automatic saves</a></p></div>
-<div class="prompt"><div class="mono">Search before you start</div><p id="request">Search Tabor for my project. Find the most recent decision and any corrections. Show me what changed, cite the sources and tell me what still needs testing.</p><button id="copy">Copy prompt</button></div></section>
+<p class="guides"><a href="docs/#install">Setup guide</a> <a href="docs/#settings">Agent settings</a> <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md">Architecture guide ↗</a></p></div>
+<div class="prompt"><p id="request">Search Tabor for my project. Find the most recent decision and any corrections. Show me what changed, cite the sources and tell me what still needs testing.</p><button id="copy">Copy search request</button></div></section>
 </main>
-<footer><span>Tabor · MIT license</span><a href="https://github.com/celloopa/tabor-shelf/issues">Tell us how your first save went ↗</a></footer>
+<footer><span>Tabor · MIT license</span><a href="https://github.com/celloopa/tabor-shelf/issues">Share your first save ↗</a></footer>
 <script>
 const study=document.querySelector('.study'),buttons=[...document.querySelectorAll('.flow button')];
 const examples=[
-  [study.querySelector('h3').textContent,'C','Codex · Browser game',study.querySelector('p').textContent],
-  ['Checking a wave in a browser game','T','Tabor · Shared article','I collected the guide, wrote down the camera angle and added a link to the source. My friend can follow the same steps without signing in to my shelf.'],
-  ['Two edits to one sentence','G','Gemini · Manual','After checking the phone test, I’d update the manual with “Choose Reject latest to dismiss the newer suggestion. You can still review the earlier one.”'],
-  ['Upload size limit','C','Codex · Code','Claude saved the 10 MB upload limit from the API docs. My test sends an 11 MB file and checks that the app rejects it.'],
-  ['Customer interviews','G','Gemini · Checkout copy','Sam wasn’t sure whether to check email. I’d make that clear at checkout with “We emailed your receipt to alex@example.com.”'],
-  ['Poster process clip','G','Grok · Video','The artist rewinds from a finished print to a sketch. I’d try that with our app launch, starting with the finished screen and rewinding to the first drawing.']
+  ['A gap in the wave animation','C','Claude · First save','Claude saves the Three.js guide with a short note to check frame 18 from the side. Every future session can read the original URL and why it mattered.'],
+  ['Earlier edit still awaits review','C','Claude · Correction on Finding 0','A phone test shows Reject latest crosses out only the newer wording. Claude attaches that observation to Finding 0 with its own stable note ID instead of creating a duplicate article.'],
+  ['Browse subjects in Map or Time','W','Wiki · Feed, Map and Time','Open Field Notes or Reviewing edits in Map to see shared sources and backlinks, or switch to Time to follow when each observation arrived.'],
+  ['Upload limit reused in tests','X','Codex · New project citation','Codex finds the 10 MB limit saved from API docs, writes a test rejecting an 11 MB file, and records actual reuse separately through shelf_cite.'],
+  ['Why a new result changes the answer','G','Gemini · Checkout interviews','Attaching a newer interview result to the source updates the revision and hides stale summaries until redrafted, so later agents read the latest evidence.'],
+  ['What your friend sees','T','Tabor · Shared snapshot','Collect builds a private draft from shared sources and publishes one reviewed snapshot. Private notes stay off the link and your friend never signs in to your shelf.']
 ];
-buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=[4,5,3,0,1,2][i];study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
+buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=String(i);study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
+const exTitle=document.querySelector('#ex-title'),exBody=document.querySelector('#ex-body'),exPriv=document.querySelector('#ex-privacy');
+const viewBtns=[...document.querySelectorAll('[data-view]')],obsBtns=[...document.querySelectorAll('[data-obs]')];
+let curView='feed',curObs='all';
+function renderExplore(){
+  viewBtns.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===curView)));
+  obsBtns.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.obs===curObs)));
+  if(curObs==='correction'){
+    exTitle.textContent='Phone correction · Why the answer changed';
+    exBody.innerHTML='<p>Before the phone test, a reader might assume Reject latest clears every pending edit. Claude attached a scoped correction to Finding 0 on version 1 under ticket DEMO-42.</p><ul class="explorer-list"><li><strong>Original finding (v1)</strong><p>Reject latest crosses out the newer wording at 390 px.</p></li><li><strong>Attributed addition (stable note ID)</strong><p>The earlier suggestion still awaits review. Adding this note changes the revision hash and hides any stale summary until redrafted.</p></li></ul>';
+    exPriv.textContent='Checking shelf_uses shows which projects cited this study separately from Wiki links.';
+    return;
+  }
+  if(curObs==='private'){
+    exTitle.textContent='What stays private on your shelf';
+    exBody.innerHTML='<p>Access is rechecked against the live original on every read. Private items, tossed saves and withdrawn studies never appear in non-owner search, context or Wiki views.</p><ul class="explorer-list"><li><strong>Private owner note</strong><p>Visible only when signed in as the owner. Excluded from agent search results, snippet counts and Wiki Map or Time.</p></li><li><strong>Withdrawn study</strong><p>Removing a study from the shelf clears it from boards and Wiki while keeping its direct link and citations intact.</p></li></ul>';
+    exPriv.textContent='A shared snapshot published from Collect shows only the reviewed text and approved images.';
+    return;
+  }
+  if(curView==='map'){
+    exTitle.textContent='Map · Subjects and reviewed sources';
+    exBody.innerHTML='<p>Follow the lines from Field Notes and Reviewing edits to the phone test they share.</p><ul class="explorer-list"><li><strong>Backlink revealed</strong><p>Phone test (v1) appears under both Field Notes and Reviewing edits without duplicating the study.</p></li></ul>';
+  }else if(curView==='time'){
+    exTitle.textContent='Time · Reviewed sources by UTC creation date';
+    exBody.innerHTML='<p>Sources group by UTC date with numbered jumps so you can see which decision came first and when later evidence landed.</p><ul class="explorer-list"><li><strong>2026-12-14 · 1. Interactive sample rationale</strong><p>Initial design choice for trying suggested edits in the manual.</p></li><li><strong>2026-12-14 · 2. Phone review check + correction</strong><p>390 px walkthrough followed by Claude’s attributed note on Finding 0.</p></li></ul>';
+  }else{
+    exTitle.textContent='Feed · Reviewing edits (alias: Edit review)';
+    exBody.innerHTML='<p>Each reviewed link keeps its own short heading, relation and reason beside the original source.</p><ul class="explorer-list"><li><strong>Interactive sample rationale (supports)</strong><p>Field Notes · Why we built a working sample with a Reject latest button. Original study v1.</p></li><li><strong>Reject latest behavior (example)</strong><p>Phone test at 390 px · Reject latest crosses out only the newer wording. Also linked in Field Notes.</p></li><li><strong>Earlier edit stays open (corrects)</strong><p>Claude · DEMO-42 · Attached directly to Finding 0 with its own stable note ID. Hides stale summaries until redrafted.</p></li></ul>';
+  }
+  const shot = document.createElement('img');
+  shot.src = 'wiki-' + curView + '.jpg';
+  shot.alt = exTitle.textContent;
+  shot.style.cssText = 'width:100%;display:block;margin:16px 0;border-radius:12px';
+  const zoom = document.createElement('a');
+  zoom.href = shot.src;
+  zoom.append(shot);
+  exBody.prepend(zoom);
+  exPriv.textContent='Private notes and unshared drafts stay off the Wiki, out of agent search counts and out of shared links. Only shelf_cite records actual reuse.';
+}
+renderExplore();
+viewBtns.forEach(b=>b.onclick=()=>{curView=b.dataset.view;curObs='all';renderExplore()});
+obsBtns.forEach(b=>b.onclick=()=>{curObs=b.dataset.obs;renderExplore()});
 const copy=document.querySelector('#copy'),request=document.querySelector('#request');
-copy.onclick=async()=>{try{await navigator.clipboard.writeText(request.textContent);copy.textContent='Copied'}catch{const range=document.createRange();range.selectNodeContents(request);getSelection().removeAllRanges();getSelection().addRange(range);copy.textContent='Text selected'}setTimeout(()=>copy.textContent='Copy prompt',2200)};
+copy.onclick=async()=>{try{await navigator.clipboard.writeText(request.textContent);copy.textContent='Copied'}catch{const range=document.createRange();range.selectNodeContents(request);getSelection().removeAllRanges();getSelection().addRange(range);copy.textContent='Text selected'}setTimeout(()=>copy.textContent='Copy search request',2200)};
 </script>
 </html>

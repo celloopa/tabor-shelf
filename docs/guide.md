@@ -32,7 +32,7 @@ Save one link or idea with your note.
 
 ### shelf_search (read)
 Required inputs · q
-Search by words or meaning. Use kind page to narrow the search.
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
 ### shelf_get (read)
 Required inputs · id
@@ -107,7 +107,7 @@ Disconnect a previously authorized app.
 
 ### shelf_search (read)
 Required inputs · q
-Search by words or meaning. Use kind page to narrow the search.
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
 ## How can agents save work without waiting for me?
 https://tabor.cello.design/docs/#automatic
@@ -138,9 +138,9 @@ Save a research study or Markdown report. Full writers can also save pages.
 ## How does the janitor organize my shelf?
 https://tabor.cello.design/docs/#janitor
 
-You approve a set of boards once. The janitor can then file eligible references as they arrive. It leaves unmatched items for another pass.
+You approve a set of boards once. The janitor can then file eligible references as they arrive and leaves unmatched items for another pass.
 
-The janitor uses the Claude Agent SDK by default. You can also use Gemini Neon through Antigravity CLI on Linux. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
+The janitor is optional and off by default. Board filing uses the Claude Agent SDK by default (claude-sonnet-5-5 on your local Claude Code login) or Gemini Neon (gemini-4-neon-medium) through Antigravity CLI inside a Linux sandbox. The Wiki linker can run model-free on recurring topics or exact phrases, or with --auto (or TABOR_JANITOR_WIKI=1 in the loop every 15 minutes, skipping unchanged items) to propose cross-study subjects for your review on /wiki. On Linux with Neon, janitor edit can draft readable editions for eligible research originals. Create a separate key with shelf:read and shelf:curate, set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE, preview with --dry-run, and approve the board set on your shelf before starting the filing loop.
 
 ```
 pnpm janitor propose --dry-run
@@ -154,7 +154,7 @@ pnpm janitor propose
 pnpm janitor file --loop
 ```
 
-Look for the saved guide on the Developer guides board in the example below. Your own board names will differ. The loop checks every two minutes. Run pnpm janitor leftovers to see what didn’t fit and why. If you stop the loop, saves continue and filing pauses.
+Look for the saved guide on the Developer guides board in the example below. Your own board names will differ. The loop checks every two minutes and backs off 1, 5 and 15 minutes on errors. Run pnpm janitor leftovers to see what didn’t fit and why. Stopping the process pauses filing while saves and search keep working.
 
 https://github.com/celloopa/tabor-shelf/blob/main/README.md#optional-curator
 
@@ -179,6 +179,62 @@ Required inputs · board, itemIds
 Remove references from a board.
 
 ![The janitor filed the installation guide beside the API notes on Developer guides.](https://tabor.cello.design/docs/media/board.png)
+
+## Which internal agents run, and how are models chosen?
+https://tabor.cello.design/docs/#routing
+
+A fresh public install calls no external model. Local search, metadata, clip previews, link pictures and Wiki concept matching run as deterministic code.
+
+Paid or subscription models run only when you turn them on. Descriptions stay off until you set TABOR_DESCRIBE_URL, TABOR_DESCRIBE_MODEL and TABOR_DESCRIBE_KEY_FILE for an OpenAI-compatible Chat Completions endpoint, with metadata-only classification as the fallback. Board filing defaults to claude-sonnet-5-5 via Claude Code or gemini-4-neon-medium on Linux when TABOR_JANITOR_PROVIDER=neon. The article editor (janitor edit or TABOR_JANITOR_EDIT=1 in the Neon loop) drafts at most two editions every 15 minutes with a 72-character subject title limit. External MCP clients and optional specialist digest workers stay separate from built-in jobs.
+
+```
+pnpm enrich --once
+```
+
+```
+pnpm janitor wiki --concept "Reviewing edits" --dry-run
+```
+
+```
+pnpm janitor edit --dry-run
+```
+
+Every automated proposal waits for an owner review gate before boards or Wiki links go live. Leave TABOR_AUTO_INTAKE, TABOR_DESCRIBE_*, TABOR_KIT_URL and the janitor stopped to run with zero background automation.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md
+
+### shelf_article_queue (curate)
+Required inputs · None
+List sources awaiting a reader edition.
+
+### shelf_article_save (curate)
+Required inputs · id, revision, title, summary, markdown, changes
+Save the edition against the current revision.
+
+### shelf_wiki_suggest (curate)
+Required inputs · label, kind, links
+Suggest a company or concept for review. Link a research finding by index and version, or an addition by its note ID.
+
+## How do I inspect or change worker prompts and models?
+https://tabor.cello.design/docs/#settings
+
+Generate the offline settings editor to inspect fixed templates, edit role guidance for boards, articles or enrichment, and validate overrides before restarting a worker.
+
+The offline editor runs in your browser with no network requests and starts from repository defaults. Choose a provider and model for boards (Claude or Linux Neon), a Neon model for articles or a model name for enrichment, then download settings.json. Validate the file with the check command, point TABOR_AGENT_SETTINGS_FILE at its absolute path for the worker you want to configure, and restart that worker.
+
+```
+pnpm agent-settings open ./tabor-agent-settings.html
+```
+
+```
+pnpm agent-settings check ./settings.json
+```
+
+The schema rejects unknown fields, mismatched provider/model pairs and extra tool grants. Fixed untrusted-data rules, tool allowlists and revision checks stay in code. To roll back, restore the previous file or unset TABOR_AGENT_SETTINGS_FILE and restart.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md
+
+![Offline agent settings editor showing board provider, model and editable instructions.](https://tabor.cello.design/docs/media/settings.png)
 
 ## What should I put in a note?
 https://tabor.cello.design/docs/#save
@@ -228,11 +284,15 @@ If a study appears in search but is missing from context, open it and choose Sav
 
 ### shelf_search (read)
 Required inputs · q
-Search by words or meaning. Use kind page to narrow the search.
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
 ### shelf_get (read)
 Required inputs · id
 Read one item, its notes and its findings.
+
+### shelf_get_many (read)
+Required inputs · ids
+Open up to ten distinct items in order. Reading an item picks up its pending handoff.
 
 ### shelf_context (read)
 Required inputs · None
@@ -387,13 +447,13 @@ Check the page, writing and figure ownership before saving. This check leaves th
 ## How do I add a result to an existing study?
 https://tabor.cello.design/docs/#extend
 
-Add a contribution when your project turns up new evidence. The original stays intact and your work gets its own credit.
+Add a contribution when your project turns up a correction, exception or new observation. The original stays intact and your addition gets its own stable ID and credit.
 
-Open the study first. Give the agent a work ticket or HTTPS project link and the result you measured. For a specific finding, use its current version and zero-based finding index.
+Open the study first. Give the agent a work ticket or HTTPS project link and the result you measured. For a specific finding, pass its current version and zero-based finding index. Attach a short correction to its source so you avoid duplicate studies; adding a contribution hides any stale reader edition until the editor writes a fresh one.
 
 Find the study about upload limits and show me the relevant finding. Ask for my test result and work link. Confirm the study version before adding my observation to that finding.
 
-Read the item back and check the addition. If the version changed, reopen the finding and verify it still supports the observation. Repeating the same note for the same work returns the existing addition.
+Read the item back and keep the returned note ID so you can link that specific addition in the Wiki. If the version changed, reopen the finding and verify it still supports the observation. Repeating the same note for the same work returns the existing addition.
 
 ### shelf_get (read)
 Required inputs · id
@@ -401,24 +461,24 @@ Read one item, its notes and its findings.
 
 ### shelf_contribute (write)
 Required inputs · id, text, work
-Add an observation with credit to the contributor.
+Add an attributed observation with its own stable note ID to a shared kept reference, study or report.
 
 ### shelf_search (read)
 Required inputs · q
-Search by words or meaning. Use kind page to narrow the search.
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
 [Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/extend.mp4)
 
 ## How can I tell which sources an agent used?
 https://tabor.cello.design/docs/#cite
 
-Ask the agent to cite the references it used. A citation records the connection to the finished work. A contribution adds new evidence.
+Ask the agent to cite the references it used. A board placement, Wiki link or digest suggests a connection, while a citation records that finished work drew on the source.
 
 Provide a work ticket or page link. For a study, record the version and the findings the agent used. Finding numbers in the tool start at zero.
 
 List the references you used for this work. Ask me for its ticket or URL. Record the citations in Tabor, then open one reference and show me where it was used.
 
-Check the reference’s uses for your project. If a study was revised, the citation still identifies which version informed your decision.
+Check the reference’s uses for your project. If a study was revised, the citation still identifies which version informed your decision and whether that finding still matches.
 
 ### shelf_cite (write)
 Required inputs · work, itemIds
@@ -463,34 +523,69 @@ Choose Save and preview to check your correction. Confirm permission and choose 
 
 Open the old link in a signed-out window. After revocation it should return 404. People may still have copies or message previews. If you publish again, send the new link.
 
-## How do I link a project to its research?
-https://tabor.cello.design/docs/#wiki
+## How do linked ideas work in Tabor?
+https://tabor.cello.design/docs/#zettelkasten
 
-The Field Notes demo links an editor design to a phone test. The same test appears under Reviewing edits. Open either subject to read the latest notes.
+Keep one idea per note with a permanent ID, attach later corrections to the original source, and connect related evidence through reviewed subjects and backlinks.
 
-Check for shelf_wiki in your agent’s tools. The owner can define a project and pin a source with a reason. For a study, include its version and finding index. Open Wiki beside Connected apps to follow the links.
+Tabor applies slip-box habits without copying source prose into separate indexes. Each link, idea, research study and work contribution keeps its own stable ULID and provenance. Attach a correction or exception with shelf_contribute, and reserve a new study for an independent question with evidence. Subjects hold exact names and aliases so unfiltered searches surface topic entry points alongside items. Access, reference status and finding anchors are rechecked on every read, so private, tossed, withdrawn or changed findings vanish from the Wiki immediately.
 
-Find the project in Tabor. Show me the decision, the phone test and any corrections. Tell me which findings the manual cites.
+Search Tabor for Edit review. Open the matching subject, show me its linked findings and additions, and tell me which projects cited them.
 
-Run pnpm janitor wiki --dry-run to count recurring topics. Without the flag the janitor submits suggestions for review. The owner can approve links or archive a project. Only readers who can open a source see its links.
+Check that linked additions carry their author and work ticket, and that citations are checked separately through shelf_uses. Private items and withdrawn studies stay out of non-owner reads.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md
 
 ### shelf_wiki (read)
 Required inputs · None
-Find linked sources by subject or source ID. Follow next with offset.
+Find access-checked linked sources, backlinks, custom headings and relations by subject, alias or source ID. Follow next with offset.
 
-### shelf_wiki_suggest (curate)
-Required inputs · label, kind, links
-Suggest a company or concept for review. Include the version and finding index for each study.
+### shelf_search (read)
+Required inputs · q
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
-### shelf_wiki_manage (owner)
-Required inputs · action and the fields for that action
-Review suggestions, accept a subject, approve a link or pin a source.
+### shelf_get (read)
+Required inputs · id
+Read one item, its notes and its findings.
 
 ### shelf_uses (read)
 Required inputs · id
 Look up projects that cited this reference.
 
-![Field Notes links a design choice to its phone test.](https://tabor.cello.design/docs/media/wiki.png)
+![Wiki Feed shows Field Notes links, relations, attributed corrections and backlinks.](https://tabor.cello.design/docs/media/wiki.png)
+
+## How do I link a project and browse Feed, Map and Time?
+https://tabor.cello.design/docs/#wiki
+
+Open Wiki on your shelf to browse reviewed subjects in Feed, Map (subject-to-source graph) or Time (UTC creation dates). You can link whole items, specific findings or individual additions.
+
+Check for shelf_wiki in your agent’s tools. The owner can define a subject with aliases and pin a source, a versioned finding or a contribution note ID with a custom short heading (up to 72 characters), a relation (example, supports, challenges, corrects, extends or question) and a reason. Switch between Feed, Map and Time at /wiki, or filter by any subject name or alias.
+
+Find the Field Notes project in Tabor. Show me the decision, the phone test, any linked corrections and which findings the manual cites.
+
+Run pnpm janitor wiki --dry-run for recurring topics, pnpm janitor wiki --concept "Reviewing edits" --dry-run for exact phrase matches, or pnpm janitor wiki --auto --dry-run (or TABOR_JANITOR_WIKI=1 in the janitor loop) to propose cross-study subjects. Pending suggestions appear badged Suggested on your owner /wiki with Approve and Dismiss buttons and stay hidden from agents until approved. Only readers who can open a source see its links.
+
+https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md
+
+### shelf_wiki (read)
+Required inputs · None
+Find access-checked linked sources, backlinks, custom headings and relations by subject, alias or source ID. Follow next with offset.
+
+### shelf_wiki_suggest (curate)
+Required inputs · label, kind, links
+Suggest a company or concept for review. Link a research finding by index and version, or an addition by its note ID.
+
+### shelf_wiki_manage (owner)
+Required inputs · action and the fields for that action
+Review suggestions, accept a subject, approve a link, define aliases or pin a source, finding or addition with a heading and relation.
+
+### shelf_uses (read)
+Required inputs · id
+Look up projects that cited this reference.
+
+![Wiki Map connects Field Notes and Reviewing edits to their reviewed sources.](https://tabor.cello.design/docs/media/wiki-map.png)
+
+[Watch the 16-second walkthrough](https://tabor.cello.design/docs/media/wiki.mp4)
 
 ## How do I record a design decision and a UI walkthrough?
 https://tabor.cello.design/docs/#walk
@@ -528,7 +623,7 @@ Use shelf_get with the reviewed handoff fields to recheck both revisions. If a s
 
 ### shelf_search (read)
 Required inputs · q
-Search by words or meaning. Use kind page to narrow the search.
+Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.
 
 ### shelf_context (read)
 Required inputs · None
@@ -540,7 +635,9 @@ Read one item, its notes and its findings.
 
 ### shelf_contribute (write)
 Required inputs · id, text, work
-Add an observation with credit to the contributor.
+Add an attributed observation with its own stable note ID to a shared kept reference, study or report.
+
+![Wiki Time groups reviewed sources by UTC creation date with numbered jumps.](https://tabor.cello.design/docs/media/wiki-time.png)
 
 ## Why can’t my agent find Tabor?
 https://tabor.cello.design/docs/#trouble

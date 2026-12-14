@@ -3,13 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tabor Docs · Set up and use your reference shelf</title>
-<meta name="description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta name="description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <link rel="canonical" href="https://tabor.cello.design/docs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tabor">
 <meta property="og:url" content="https://tabor.cello.design/docs/">
 <meta property="og:title" content="Tabor Docs · Set up and use your reference shelf">
-<meta property="og:description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta property="og:description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <meta property="og:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -17,12 +17,12 @@
 <meta property="og:image:alt" content="Tabor logo surrounded by colorful reference cards">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Tabor Docs · Set up and use your reference shelf">
-<meta name="twitter:description" content="Share research, design decisions and test results across projects. Your agents can search earlier work and add what they learn.">
+<meta name="twitter:description" content="Save sourced notes, attach later corrections, explore linked ideas in Feed, Map or Time, and reuse verified evidence across projects.">
 <meta name="twitter:image" content="https://tabor.cello.design/tabor-shelf-v1.png">
 <style>
 @font-face{font-family:Park;src:url(../national-park-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
 @font-face{font-family:Mono;src:url(../martian-mono-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
-:root{--ink:#122e25;--canvas:#f5f4ec;--paper:#fff;--line:#d2d9cf;--dim:#456057;--mint:#a9f2b7;--sun:#f8c458;--radius:22px;--gap:clamp(24px,4vw,68px);--tiny:500 .72rem/1.5 Mono,monospace;--edge:clamp(20px,6vw,106px)}
+:root{--ink:#122e25;--canvas:#f5f4ec;--paper:#fff;--line:#d2d9cf;--dim:#456057;--mint:#a9f2b7;--sun:#f8c458;--radius:22px;--gap:clamp(24px,4vw,68px);--tiny:500 .75rem/1.5 Mono,monospace;--edge:clamp(20px,6vw,106px)}
 *{box-sizing:border-box}
 body{background:var(--canvas);color:var(--ink);font:450 1.125rem/1.5 Park,system-ui;margin:0;overflow-wrap:anywhere}
 a{color:inherit;text-underline-offset:4px}
@@ -66,7 +66,7 @@ figure summary{font-size:1rem}
 .prompt span{color:var(--mint)}
 .prompt button{background:var(--mint);color:#122e25}
 pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0 0}
-:is(#install,#automatic,#janitor,#trouble) pre,code{font:500 .92rem/1.65 Mono,monospace}
+:is(#install,#automatic,#janitor,#routing,#settings,#trouble) pre,code{font:500 .92rem/1.65 Mono,monospace}
 .sample{background:#dff4e4;color:#122e25}
 .sample h2{margin-top:14px}
 .sample p,.sample small,.sample>span{color:#264d41}
@@ -103,11 +103,12 @@ header{border-top:1px solid var(--line);padding-top:16px}
 </style>
 <div class="top"><a class="brand" href="../index.html"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="2" y="3" width="7" height="9" rx="2"/><rect x="11" y="3" width="7" height="5" rx="2" opacity=".55"/><rect x="11" y="10" width="7" height="7" rx="2" opacity=".8"/><rect x="2" y="14" width="7" height="3" rx="1.5" opacity=".35"/></svg>Tabor</a><a class="docs" href="#guide">Docs</a><a class="md" href="guide.md">Agent guide</a><a href="https://github.com/celloopa/tabor-shelf">GitHub ↗</a></div>
 <main><aside><label for="doc-search">Search the docs</label><input id="doc-search" type="search" placeholder="Ask a question or find a tool" autocomplete="off">
-<button id="toggle" aria-expanded="false" aria-controls="menu">All topics</button><nav id="menu" aria-label="Topics"><section><h2>Start here</h2><a href="#guide">Field guide</a><a href="#first">Share a reference</a><a href="#install">Install locally</a><a href="#connect">Connect an agent</a><a href="#cloud">Cloud connections</a></section><section><h2>Build a shelf</h2><a href="#automatic">Automatic intake</a><a href="#janitor">Janitor setup</a><a href="#save">Save a link or idea</a><a href="#search">Find a reference</a><a href="#files">Attach media</a><a href="#review">Privacy and review</a><a href="#boards">Project boards</a></section><section><h2>Use the research</h2><a href="#study">Write an article</a><a href="#extend">Add a finding</a><a href="#cite">Cite a source</a></section><section><h2>Share an article</h2><a href="#collect">Collect references</a><a href="#share">Share with a friend</a><a href="#revoke">Update or revoke a link</a></section><section><h2>Linked research</h2><a href="#wiki">Project wiki</a><a href="#walk">Record a UI test</a><a href="#draft">Draft a project update</a></section><section><h2>Maintenance</h2><a href="#trouble">Connection problems</a><a href="#backup">Back up and upgrade</a></section><a href="guide.md">Guide for agents ↗</a></nav></aside>
+<button id="toggle" aria-expanded="false" aria-controls="menu">All topics</button><nav id="menu" aria-label="Topics"><section><h2>Start here</h2><a href="#guide">Field guide</a><a href="#first">Share a reference</a><a href="#install">Install locally</a><a href="#connect">Connect an agent</a><a href="#cloud">Cloud connections</a></section><section><h2>Build a shelf</h2><a href="#automatic">Automatic intake</a><a href="#janitor">Janitor setup</a><a href="#routing">Agents and model routing</a><a href="#settings">Agent settings</a><a href="#save">Save a link or idea</a><a href="#search">Find a reference</a><a href="#files">Attach media</a><a href="#review">Privacy and review</a><a href="#boards">Project boards</a></section><section><h2>Use the research</h2><a href="#study">Write an article</a><a href="#extend">Add a finding</a><a href="#cite">Cite a source</a></section><section><h2>Share an article</h2><a href="#collect">Collect references</a><a href="#share">Share with a friend</a><a href="#revoke">Update or revoke a link</a></section><section><h2>Linked research</h2><a href="#zettelkasten">Linked ideas</a><a href="#wiki">Wiki: Feed, Map and Time</a><a href="#walk">Record a UI test</a><a href="#draft">Draft a project update</a></section><section><h2>Maintenance</h2><a href="#trouble">Connection problems</a><a href="#backup">Back up and upgrade</a></section><a href="guide.md">Guide for agents ↗</a></nav></aside>
 <div id="body"><section id="results" hidden aria-live="polite"></section><article id="guide" data-terms="overview beginner tutorial getting started examples game animation" tabindex="-1"><header><span>Start here</span><button data-link>Copy link</button></header>
  <h1>Your first shelf</h1><p class="answer">Save a link with a note about why you chose it. The next agent can use that note to pick up where you left off.</p>
  
- <div class="routes"><a href="#install"><span>Setup</span><strong>Set up Tabor ↗</strong><p>Local installation and agent setup</p></a><a href="#first"><span>Research</span><strong>Try a handoff ↗</strong><p>A source saved by Claude and found by Codex</p></a><a href="#extend"><span>Evidence</span><strong>Add a test result ↗</strong><p>A phone test attached to the original finding</p></a><a href="#collect"><span>Sharing</span><strong>Write for a friend ↗</strong><p>From a private collection to a shareable article</p></a></div>
+ <div class="routes"><a href="#install"><span>Setup</span><strong>Set up Tabor ↗</strong><p>Local installation and agent setup</p></a><a href="#zettelkasten"><span>Concepts</span><strong>How ideas connect ↗</strong><p>Linked notes, Feed, Map and Time</p></a><a href="#routing"><span>Routing</span><strong>Agents and routing ↗</strong><p>Defaults, settings and safety checks</p></a><a href="#collect"><span>Sharing</span><strong>Write for a friend ↗</strong><p>From a private collection to a shareable article</p></a></div>
+ 
  
  
  
@@ -122,6 +123,7 @@ header{border-top:1px solid var(--line);padding-top:16px}
 <article id="first" data-terms="first save wsl link handoff share another agent example" tabindex="-1"><header><span>Start here</span><button data-link>Copy link</button></header>
  <h1>How do I share a reference with another agent?</h1><p class="answer">Save a source with a note about what caught your eye. With automatic intake on, the next agent can use the shared reference straight away.</p>
  <div class="jump">New here? <a href="#install">Install Tabor</a> or <a href="#automatic">enable automatic intake</a>.</div>
+ 
  
  
  <figure><video playsinline controls preload="none" poster="media/first.jpg" aria-label="How do I share a reference with another agent?" src="media/first.mp4"><track src="media/first.vtt" kind="captions" srclang="en" label="English"></video><figcaption>Illustrated walkthrough · 16 seconds · Silent</figcaption><details><summary>Read the walkthrough</summary><ol><li>Save the setup guide with a note about WSL. Tabor installation · Windows setup uses WSL.</li><li>With automatic intake on, check Trail. Tabor installation · Kept automatically</li><li>The janitor files it on an approved board. Developer guides · Tabor installation</li><li>Codex finds the guide by searching for WSL. Tabor installation · Windows setup uses WSL.</li></ol></details></figure>
@@ -140,10 +142,11 @@ header{border-top:1px solid var(--line);padding-top:16px}
 <small>This example runs on the page. It leaves your shelf untouched.</small>
 </section>
 
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_save</code> <small>write</small><br><small>Required inputs · url or text</small><p>Save one link or idea with your note.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Use kind page to narrow the search.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div></details>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_save</code> <small>write</small><br><small>Required inputs · url or text</small><p>Save one link or idea with your note.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div></details>
  <footer><a href="#guide">← Field guide</a><a href="#install">Install locally →</a></footer></article>
 <article id="install" data-terms="download start setup windows mac linux node localhost install terminal cli" tabindex="-1"><header><span>Start here</span><button data-link>Copy link</button></header>
  <h1>How do I install Tabor on my computer?</h1><p class="answer">Use a coding agent with shell access or run the installer yourself. Your computer hosts the shelf and needs to stay on while you use it.</p>
+ 
  
  
  
@@ -168,6 +171,7 @@ pnpm -s tabor doctor</pre></div>
  
  
  
+ 
  <h2>How it works</h2><p>For Claude Code, run the connect command the installer prints. For another local client, choose streamable HTTP and the default endpoint http://127.0.0.1:8787/mcp. Use the client’s private configuration for the agent key. Keep the owner key out of chats and project files.</p>
  <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/install.md#agent-keys">Create separate keys ↗</a>
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>List the Tabor tools you can call right now. Check for shelf_search and shelf_save. Tell me what’s missing without changing anything.</pre></div>
@@ -183,16 +187,18 @@ pnpm -s tabor doctor</pre></div>
  
  
  
+ 
  <h2>How it works</h2><p>Follow the cloud guide to configure your host. The client can read shared material you authorize. Add your shelf’s /mcp address to the client, sign in on your shelf and review the access request before choosing Allow. The public Tabor website only hosts these docs.</p>
  <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/cloud-agents.md">Cloud setup ↗</a>
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Check whether you can search my Tabor shelf. Tell me which tools are available and wait before saving anything.</pre></div>
  <h2>What to check</h2><p>A hosted client cannot reach your laptop through its own localhost. Check the HTTPS address and refresh the connector. You can revoke an app’s access on your shelf.</p>
  
  
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_app_revoke</code> <small>owner</small><br><small>Required inputs · name</small><p>Disconnect a previously authorized app.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Use kind page to narrow the search.</p></div></details>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_app_revoke</code> <small>owner</small><br><small>Required inputs · name</small><p>Disconnect a previously authorized app.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div></details>
  <footer><a href="#connect">← Connect an agent</a><a href="#automatic">Automatic intake →</a></footer></article>
 <article id="automatic" data-terms="auto intake automatic optimistic keep toss approve review trail undo cleanup settings env" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
  <h1>How can agents save work without waiting for me?</h1><p class="answer">Turn on automatic intake. Tabor keeps new shared links and ideas from writers and selects complete studies for the shelf. A configured janitor can then file them on approved boards.</p>
+ 
  
  
  
@@ -215,23 +221,57 @@ TABOR_AGENT_SAVES=suggest</pre></div>
 
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_save</code> <small>write</small><br><small>Required inputs · url or text</small><p>Save one link or idea with your note.</p></div><div><code>shelf_page_save</code> <small>page</small><br><small>Required inputs · title, body</small><p>Save a research study or Markdown report. Full writers can also save pages.</p></div></details>
  <footer><a href="#cloud">← Cloud connections</a><a href="#janitor">Janitor setup →</a></footer></article>
-<article id="janitor" data-terms="cleanup janitor auto organize agent curation filing boards cron background" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
- <h1>How does the janitor organize my shelf?</h1><p class="answer">You approve a set of boards once. The janitor can then file eligible references as they arrive. It leaves unmatched items for another pass.</p>
+<article id="janitor" data-terms="cleanup janitor auto organize agent curation filing boards cron background neon claude" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
+ <h1>How does the janitor organize my shelf?</h1><p class="answer">You approve a set of boards once. The janitor can then file eligible references as they arrive and leaves unmatched items for another pass.</p>
  
  
  
  
  
- <h2>How it works</h2><p>The janitor uses the Claude Agent SDK by default. You can also use Gemini Neon through Antigravity CLI on Linux. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.</p>
+ 
+ <h2>How it works</h2><p>The janitor is optional and off by default. Board filing uses the Claude Agent SDK by default (claude-sonnet-5-5 on your local Claude Code login) or Gemini Neon (gemini-4-neon-medium) through Antigravity CLI inside a Linux sandbox. The Wiki linker can run model-free on recurring topics or exact phrases, or with --auto (or TABOR_JANITOR_WIKI=1 in the loop every 15 minutes, skipping unchanged items) to propose cross-study subjects for your review on /wiki. On Linux with Neon, janitor edit can draft readable editions for eligible research originals. Create a separate key with shelf:read and shelf:curate, set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE, preview with --dry-run, and approve the board set on your shelf before starting the filing loop.</p>
  <a href="https://github.com/celloopa/tabor-shelf/blob/main/README.md#optional-curator">Janitor setup ↗</a>
  <div class="prompt"><div><span>Preview</span><button class="copy">Copy</button></div><pre>pnpm janitor propose --dry-run</pre></div><div class="prompt"><div><span>Propose</span><button class="copy">Copy</button></div><pre>pnpm janitor propose</pre></div><div class="prompt"><div><span>File after approval</span><button class="copy">Copy</button></div><pre>pnpm janitor file --loop</pre></div>
- <h2>What to check</h2><p>Look for the saved guide on the Developer guides board in the example below. Your own board names will differ. The loop checks every two minutes. Run pnpm janitor leftovers to see what didn’t fit and why. If you stop the loop, saves continue and filing pauses.</p>
+ <h2>What to check</h2><p>Look for the saved guide on the Developer guides board in the example below. Your own board names will differ. The loop checks every two minutes and backs off 1, 5 and 15 minutes on errors. Run pnpm janitor leftovers to see what didn’t fit and why. Stopping the process pauses filing while saves and search keep working.</p>
  <figure><a href="media/board.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/board.png" alt="The janitor filed the installation guide beside the API notes on Developer guides."></a><figcaption>The janitor filed the installation guide beside the API notes on Developer guides. Open the image to enlarge it.</figcaption></figure>
  
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_board_propose</code> <small>curate</small><br><small>Required inputs · boards</small><p>Submit a proposed board set for review.</p></div><div><code>shelf_proposals</code> <small>curate</small><br><small>Required inputs · None</small><p>Inspect board proposals.</p></div><div><code>shelf_proposal_decide</code> <small>owner</small><br><small>Required inputs · id, decision</small><p>Approve or reject a proposed set.</p></div><div><code>shelf_board_file</code> <small>curate</small><br><small>Required inputs · board, itemIds</small><p>File references on an existing board.</p></div><div><code>shelf_board_unfile</code> <small>curate</small><br><small>Required inputs · board, itemIds</small><p>Remove references from a board.</p></div></details>
- <footer><a href="#automatic">← Automatic intake</a><a href="#save">Save a link or idea →</a></footer></article>
+ <footer><a href="#automatic">← Automatic intake</a><a href="#routing">Agents and model routing →</a></footer></article>
+<article id="routing" data-terms="routing models defaults internal agents jobs tiers janitor enrichment digest disable automation" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
+ <h1>Which internal agents run, and how are models chosen?</h1><p class="answer">A fresh public install calls no external model. Local search, metadata, clip previews, link pictures and Wiki concept matching run as deterministic code.</p>
+ 
+ 
+ 
+ 
+ 
+ 
+ <h2>How it works</h2><p>Paid or subscription models run only when you turn them on. Descriptions stay off until you set TABOR_DESCRIBE_URL, TABOR_DESCRIBE_MODEL and TABOR_DESCRIBE_KEY_FILE for an OpenAI-compatible Chat Completions endpoint, with metadata-only classification as the fallback. Board filing defaults to claude-sonnet-5-5 via Claude Code or gemini-4-neon-medium on Linux when TABOR_JANITOR_PROVIDER=neon. The article editor (janitor edit or TABOR_JANITOR_EDIT=1 in the Neon loop) drafts at most two editions every 15 minutes with a 72-character subject title limit. External MCP clients and optional specialist digest workers stay separate from built-in jobs.</p>
+ <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md">Full architecture and routing guide ↗</a>
+ <div class="prompt"><div><span>Enrich once</span><button class="copy">Copy</button></div><pre>pnpm enrich --once</pre></div><div class="prompt"><div><span>Model-free Wiki preview</span><button class="copy">Copy</button></div><pre>pnpm janitor wiki --concept &quot;Reviewing edits&quot; --dry-run</pre></div><div class="prompt"><div><span>Editor dry run</span><button class="copy">Copy</button></div><pre>pnpm janitor edit --dry-run</pre></div>
+ <h2>What to check</h2><p>Every automated proposal waits for an owner review gate before boards or Wiki links go live. Leave TABOR_AUTO_INTAKE, TABOR_DESCRIBE_*, TABOR_KIT_URL and the janitor stopped to run with zero background automation.</p>
+ 
+ 
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_article_queue</code> <small>curate</small><br><small>Required inputs · None</small><p>List sources awaiting a reader edition.</p></div><div><code>shelf_article_save</code> <small>curate</small><br><small>Required inputs · id, revision, title, summary, markdown, changes</small><p>Save the edition against the current revision.</p></div><div><code>shelf_wiki_suggest</code> <small>curate</small><br><small>Required inputs · label, kind, links</small><p>Suggest a company or concept for review. Link a research finding by index and version, or an addition by its note ID.</p></div></details>
+ <footer><a href="#janitor">← Janitor setup</a><a href="#settings">Agent settings →</a></footer></article>
+<article id="settings" data-terms="agent settings prompts models override customize json schema rollback inspect" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
+ <h1>How do I inspect or change worker prompts and models?</h1><p class="answer">Generate the offline settings editor to inspect fixed templates, edit role guidance for boards, articles or enrichment, and validate overrides before restarting a worker.</p>
+ 
+ 
+ 
+ 
+ 
+ 
+ <h2>How it works</h2><p>The offline editor runs in your browser with no network requests and starts from repository defaults. Choose a provider and model for boards (Claude or Linux Neon), a Neon model for articles or a model name for enrichment, then download settings.json. Validate the file with the check command, point TABOR_AGENT_SETTINGS_FILE at its absolute path for the worker you want to configure, and restart that worker.</p>
+ <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md">Full architecture and routing guide ↗</a>
+ <div class="prompt"><div><span>Open offline editor</span><button class="copy">Copy</button></div><pre>pnpm agent-settings open ./tabor-agent-settings.html</pre></div><div class="prompt"><div><span>Validate downloaded JSON</span><button class="copy">Copy</button></div><pre>pnpm agent-settings check ./settings.json</pre></div>
+ <h2>What to check</h2><p>The schema rejects unknown fields, mismatched provider/model pairs and extra tool grants. Fixed untrusted-data rules, tool allowlists and revision checks stay in code. To roll back, restore the previous file or unset TABOR_AGENT_SETTINGS_FILE and restart.</p>
+ <figure><a href="media/settings.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/settings.png" alt="Offline agent settings editor showing board provider, model and editable instructions."></a><figcaption>Offline agent settings editor showing board provider, model and editable instructions. Open the image to enlarge it.</figcaption></figure>
+ 
+ 
+ <footer><a href="#routing">← Agents and model routing</a><a href="#save">Save a link or idea →</a></footer></article>
 <article id="save" data-terms="notes ideas bookmark inspiration url duplicates batch tag hand off" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
  <h1>What should I put in a note?</h1><p class="answer">Write the detail you’ll remember later. A note like “shows the finished print before the sketch” gives another agent something specific to search for.</p>
+ 
  
  
  
@@ -244,9 +284,10 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_save</code> <small>write</small><br><small>Required inputs · url or text</small><p>Save one link or idea with your note.</p></div><div><code>shelf_save_many</code> <small>write</small><br><small>Required inputs · items</small><p>Save up to 100 references at once.</p></div><div><code>shelf_recent</code> <small>read</small><br><small>Required inputs · None</small><p>List the newest items with optional filters.</p></div><div><code>shelf_tag</code> <small>write</small><br><small>Required inputs · id, handles</small><p>Send a reference to another handle.</p></div><div><code>shelf_pick_up</code> <small>read</small><br><small>Required inputs · id</small><p>Acknowledge a reference sent to you.</p></div><div><code>shelf_vocabulary</code> <small>read</small><br><small>Required inputs · None</small><p>List the types and topics this shelf supports.</p></div></details>
- <footer><a href="#janitor">← Janitor setup</a><a href="#search">Find a reference →</a></footer></article>
+ <footer><a href="#settings">← Agent settings</a><a href="#search">Find a reference →</a></footer></article>
 <article id="search" data-terms="find keyword words memory semantic context recall no results" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
  <h1>How do I find something I barely remember?</h1><p class="answer">Try a few words from the detail you remember. Tabor searches links, notes, clips and readable pages together. Pages match words, so a distinctive term from the source helps.</p>
+ 
  
  
  
@@ -258,10 +299,11 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  <h2>What to check</h2><p>If a study appears in search but is missing from context, open it and choose Save to shelf. Context includes selected studies. Search can also find other pages your key may read.</p>
  
  
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Use kind page to narrow the search.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_context</code> <small>read</small><br><small>Required inputs · None</small><p>Load kept references and owner notes on a topic.</p></div><div><code>shelf_recent</code> <small>read</small><br><small>Required inputs · None</small><p>List the newest items with optional filters.</p></div><div><code>shelf_page_reference</code> <small>write</small><br><small>Required inputs · id, enabled</small><p>Select a study for the shelf or remove it from the selection.</p></div></details>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_get_many</code> <small>read</small><br><small>Required inputs · ids</small><p>Open up to ten distinct items in order. Reading an item picks up its pending handoff.</p></div><div><code>shelf_context</code> <small>read</small><br><small>Required inputs · None</small><p>Load kept references and owner notes on a topic.</p></div><div><code>shelf_recent</code> <small>read</small><br><small>Required inputs · None</small><p>List the newest items with optional filters.</p></div><div><code>shelf_page_reference</code> <small>write</small><br><small>Required inputs · id, enabled</small><p>Select a study for the shelf or remove it from the selection.</p></div></details>
  <footer><a href="#save">← Save a link or idea</a><a href="#files">Attach media →</a></footer></article>
 <article id="files" data-terms="video screenshot picture image mp4 clip preview media upload thumbnail ffmpeg" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
  <h1>How do I save a video or screenshot?</h1><p class="answer">Attach the file to a saved item. That keeps the clip beside the source link and the reason you wanted it.</p>
+ 
  
  
  
@@ -282,6 +324,7 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  
+ 
  <h2>How it works</h2><p>In manual review mode the owner can choose Keep or Toss in New saves. Toss hides the item from agent searches. Research pages follow different access rules. Shelf readers can read them even before you select them for a board.</p>
  
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Show me my recent Tabor suggestions with the reason for each save. Leave the review decisions to me.</pre></div>
@@ -292,6 +335,7 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  <footer><a href="#files">← Attach media</a><a href="#boards">Project boards →</a></footer></article>
 <article id="boards" data-terms="board project collection group organize janitor proposal approve curator" tabindex="-1"><header><span>Build a shelf</span><button data-link>Copy link</button></header>
  <h1>How do I organize references by project?</h1><p class="answer">Boards group references so people and agents can browse the same collection. Start by checking which boards already exist.</p>
+ 
  
  
  
@@ -312,6 +356,7 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  
+ 
  <h2>How it works</h2><p>Give the agent the original link and the question you care about. A visual claim needs a captioned figure. A file attached to a link is separate from a study figure. Ask the agent to describe anything it couldn’t inspect, especially a gated post or missing clip.</p>
  <a href="https://github.com/celloopa/tabor-shelf/blob/main/AGENTS.md#save-research-for-another-project">Research page format ↗</a>
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Ask me for the post and my question. Search Tabor first. If a study already exists, show it to me. Otherwise inspect the original and its sources, distinguish claims from evidence and save one research page. Return its link, any warnings and what remains unverified.</pre></div>
@@ -320,23 +365,25 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_page_save</code> <small>page</small><br><small>Required inputs · title, body</small><p>Save a research study or Markdown report. Full writers can also save pages.</p></div><div><code>shelf_page_reference</code> <small>write</small><br><small>Required inputs · id, enabled</small><p>Select a study for the shelf or remove it from the selection.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_article_queue</code> <small>curate</small><br><small>Required inputs · None</small><p>List sources awaiting a reader edition.</p></div><div><code>shelf_article_save</code> <small>curate</small><br><small>Required inputs · id, revision, title, summary, markdown, changes</small><p>Save the edition against the current revision.</p></div><div><code>shelf_media_upload</code> <small>page</small><br><small>Required inputs · base64</small><p>Upload one study image with the author’s key. Use standard base64 and keep the decoded file at or below 384,000 bytes.</p></div><div><code>shelf_study_check</code> <small>page</small><br><small>Required inputs · page</small><p>Check the page, writing and figure ownership before saving. This check leaves the study unchanged.</p></div></details>
  <footer><a href="#boards">← Project boards</a><a href="#extend">Add a finding →</a></footer></article>
-<article id="extend" data-terms="extend add knowledge correction update version conflict new finding contribution build upon" tabindex="-1"><header><span>Use the research</span><button data-link>Copy link</button></header>
- <h1>How do I add a result to an existing study?</h1><p class="answer">Add a contribution when your project turns up new evidence. The original stays intact and your work gets its own credit.</p>
+<article id="extend" data-terms="extend add knowledge correction update version conflict new finding contribution note id build upon" tabindex="-1"><header><span>Use the research</span><button data-link>Copy link</button></header>
+ <h1>How do I add a result to an existing study?</h1><p class="answer">Add a contribution when your project turns up a correction, exception or new observation. The original stays intact and your addition gets its own stable ID and credit.</p>
+ 
  
  
  
  <figure><video playsinline controls preload="none" poster="media/extend.jpg" aria-label="How do I add a result to an existing study?" src="media/extend.mp4"><track src="media/extend.vtt" kind="captions" srclang="en" label="English"></video><figcaption>Illustrated walkthrough · 16 seconds · Silent</figcaption><details><summary>Read the walkthrough</summary><ol><li>Read the original finding and its source. Upload size limit · The limit is 10 MB.</li><li>Check the current version and finding index. Upload size limit · Version 1</li><li>Add the result with a link to your work. Upload test · The app rejected an 11 MB file.</li><li>Open the study to see both records. 10 MB in the docs · WEB-42  ·  11 MB rejected.</li></ol></details></figure>
  
- <h2>How it works</h2><p>Open the study first. Give the agent a work ticket or HTTPS project link and the result you measured. For a specific finding, use its current version and zero-based finding index.</p>
+ <h2>How it works</h2><p>Open the study first. Give the agent a work ticket or HTTPS project link and the result you measured. For a specific finding, pass its current version and zero-based finding index. Attach a short correction to its source so you avoid duplicate studies; adding a contribution hides any stale reader edition until the editor writes a fresh one.</p>
  
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Find the study about upload limits and show me the relevant finding. Ask for my test result and work link. Confirm the study version before adding my observation to that finding.</pre></div>
- <h2>What to check</h2><p>Read the item back and check the addition. If the version changed, reopen the finding and verify it still supports the observation. Repeating the same note for the same work returns the existing addition.</p>
+ <h2>What to check</h2><p>Read the item back and keep the returned note ID so you can link that specific addition in the Wiki. If the version changed, reopen the finding and verify it still supports the observation. Repeating the same note for the same work returns the existing addition.</p>
  
  
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_contribute</code> <small>write</small><br><small>Required inputs · id, text, work</small><p>Add an observation with credit to the contributor.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Use kind page to narrow the search.</p></div></details>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_contribute</code> <small>write</small><br><small>Required inputs · id, text, work</small><p>Add an attributed observation with its own stable note ID to a shared kept reference, study or report.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div></details>
  <footer><a href="#study">← Write an article</a><a href="#cite">Cite a source →</a></footer></article>
-<article id="cite" data-terms="provenance sources credit attribution tracking history trail used" tabindex="-1"><header><span>Use the research</span><button data-link>Copy link</button></header>
- <h1>How can I tell which sources an agent used?</h1><p class="answer">Ask the agent to cite the references it used. A citation records the connection to the finished work. A contribution adds new evidence.</p>
+<article id="cite" data-terms="provenance sources credit attribution tracking history trail used suggestion versus citation" tabindex="-1"><header><span>Use the research</span><button data-link>Copy link</button></header>
+ <h1>How can I tell which sources an agent used?</h1><p class="answer">Ask the agent to cite the references it used. A board placement, Wiki link or digest suggests a connection, while a citation records that finished work drew on the source.</p>
+ 
  
  
  
@@ -345,13 +392,14 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  <h2>How it works</h2><p>Provide a work ticket or page link. For a study, record the version and the findings the agent used. Finding numbers in the tool start at zero.</p>
  
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>List the references you used for this work. Ask me for its ticket or URL. Record the citations in Tabor, then open one reference and show me where it was used.</pre></div>
- <h2>What to check</h2><p>Check the reference’s uses for your project. If a study was revised, the citation still identifies which version informed your decision.</p>
+ <h2>What to check</h2><p>Check the reference’s uses for your project. If a study was revised, the citation still identifies which version informed your decision and whether that finding still matches.</p>
  
  
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_cite</code> <small>write</small><br><small>Required inputs · work, itemIds</small><p>Record which references informed your work.</p></div><div><code>shelf_uses</code> <small>read</small><br><small>Required inputs · id</small><p>Look up projects that cited this reference.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div></details>
  <footer><a href="#extend">← Add a finding</a><a href="#collect">Collect references →</a></footer></article>
 <article id="collect" data-terms="collect collection compile gather combine bundle resources references roundup private inventory required missing from draft raea blender" tabindex="-1"><header><span>Share an article</span><button data-link>Copy link</button></header>
  <h1>How do I turn saved research into one article?</h1><p class="answer">Open Collect on your shelf as the owner. Name the topics you want and use “including” for a name you want Tabor to check separately.</p>
+ 
  
  
  
@@ -379,6 +427,7 @@ TABOR_AGENT_SAVES=suggest</pre></div>
 
  
  
+ 
  <h2>How it works</h2><p>Edit the title and text, check each source and select only pictures you have permission to share. Choose Save and preview. Read the page as your friend will see it. Remove private details, confirm permission, then choose Make public and Copy link.</p>
  <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md#optional-public-article-links">Set up a separate reader ↗</a>
  
@@ -394,6 +443,7 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  
+ 
  <h2>How it works</h2><p>Choose Save and preview to check your correction. Confirm permission and choose Update shared version to put it at the same address. If you want to stop access now, choose Revoke link on the article.</p>
  
  
@@ -401,24 +451,50 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  
- <footer><a href="#share">← Share with a friend</a><a href="#wiki">Project wiki →</a></footer></article>
-<article id="wiki" data-terms="company concept backlink archive project knowledge index" tabindex="-1"><header><span>Linked research</span><button data-link>Copy link</button></header>
- <h1>How do I link a project to its research?</h1><p class="answer">The Field Notes demo links an editor design to a phone test. The same test appears under Reviewing edits. Open either subject to read the latest notes.</p>
+ <footer><a href="#share">← Share with a friend</a><a href="#zettelkasten">Linked ideas →</a></footer></article>
+<article id="zettelkasten" data-terms="zettelkasten slip box philosophy linked ideas backlinks provenance withdrawal duplicates revisions aliases" tabindex="-1"><header><span>Linked research</span><button data-link>Copy link</button></header>
+ <h1>How do linked ideas work in Tabor?</h1><p class="answer">Keep one idea per note with a permanent ID, attach later corrections to the original source, and connect related evidence through reviewed subjects and backlinks.</p>
  
  
  
  
  
- <h2>How it works</h2><p>Check for shelf_wiki in your agent’s tools. The owner can define a project and pin a source with a reason. For a study, include its version and finding index. Open Wiki beside Connected apps to follow the links.</p>
  
- <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Find the project in Tabor. Show me the decision, the phone test and any corrections. Tell me which findings the manual cites.</pre></div>
- <h2>What to check</h2><p>Run pnpm janitor wiki --dry-run to count recurring topics. Without the flag the janitor submits suggestions for review. The owner can approve links or archive a project. Only readers who can open a source see its links.</p>
- <figure><a href="media/wiki.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/wiki.png" alt="Field Notes links a design choice to its phone test."></a><figcaption>Field Notes links a design choice to its phone test. Open the image to enlarge it.</figcaption></figure>
+ <h2>How it works</h2><p>Tabor applies slip-box habits without copying source prose into separate indexes. Each link, idea, research study and work contribution keeps its own stable ULID and provenance. Attach a correction or exception with shelf_contribute, and reserve a new study for an independent question with evidence. Subjects hold exact names and aliases so unfiltered searches surface topic entry points alongside items. Access, reference status and finding anchors are rechecked on every read, so private, tossed, withdrawn or changed findings vanish from the Wiki immediately.</p>
+ <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md">Full architecture and routing guide ↗</a>
+ <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Search Tabor for Edit review. Open the matching subject, show me its linked findings and additions, and tell me which projects cited them.</pre></div>
+ <h2>What to check</h2><p>Check that linked additions carry their author and work ticket, and that citations are checked separately through shelf_uses. Private items and withdrawn studies stay out of non-owner reads.</p>
+ <figure><a href="media/wiki.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/wiki.png" alt="Wiki Feed shows Field Notes links, relations, attributed corrections and backlinks."></a><figcaption>Wiki Feed shows Field Notes links, relations, attributed corrections and backlinks. Open the image to enlarge it.</figcaption></figure>
  
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_wiki</code> <small>read</small><br><small>Required inputs · None</small><p>Find linked sources by subject or source ID. Follow next with offset.</p></div><div><code>shelf_wiki_suggest</code> <small>curate</small><br><small>Required inputs · label, kind, links</small><p>Suggest a company or concept for review. Include the version and finding index for each study.</p></div><div><code>shelf_wiki_manage</code> <small>owner</small><br><small>Required inputs · action and the fields for that action</small><p>Review suggestions, accept a subject, approve a link or pin a source.</p></div><div><code>shelf_uses</code> <small>read</small><br><small>Required inputs · id</small><p>Look up projects that cited this reference.</p></div></details>
- <footer><a href="#revoke">← Update or revoke a link</a><a href="#walk">Record a UI test →</a></footer></article>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_wiki</code> <small>read</small><br><small>Required inputs · None</small><p>Find access-checked linked sources, backlinks, custom headings and relations by subject, alias or source ID. Follow next with offset.</p></div><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_uses</code> <small>read</small><br><small>Required inputs · id</small><p>Look up projects that cited this reference.</p></div></details>
+ <footer><a href="#revoke">← Update or revoke a link</a><a href="#wiki">Wiki: Feed, Map and Time →</a></footer></article>
+<article id="wiki" data-terms="shelf_wiki company concept backlink archive project knowledge index feed map time graph timeline alias relation heading" tabindex="-1"><header><span>Linked research</span><button data-link>Copy link</button></header>
+ <h1>How do I link a project and browse Feed, Map and Time?</h1><p class="answer">Open Wiki on your shelf to browse reviewed subjects in Feed, Map (subject-to-source graph) or Time (UTC creation dates). You can link whole items, specific findings or individual additions.</p>
+ 
+ 
+ 
+ <section class="sample wiki-demo">
+<span>Try it here · Sample Wiki</span>
+<h2>Browse the same links in Feed, Map or Time</h2>
+<p>Switch views over the Field Notes and Reviewing edits sample. Private drafts stay off the Wiki and out of agent searches.</p>
+<div class="choices"><button data-wiki-view="feed" aria-pressed="true">Feed</button><button data-wiki-view="map" aria-pressed="false">Map</button><button data-wiki-view="time" aria-pressed="false">Time</button></div>
+<div class="record" aria-live="polite"><strong>Feed · Grouped by subject</strong><p>Field Notes links Interactive sample rationale (supports) and Phone review check (example), plus Claude’s phone-test correction and a backlink to Reviewing edits.</p></div>
+<small>Choose Feed to reset. This example runs on the page.</small>
+</section>
+
+ <figure><video playsinline controls preload="none" poster="media/wiki.jpg" aria-label="How do I link a project and browse Feed, Map and Time?" src="media/wiki.mp4"><track src="media/wiki.vtt" kind="captions" srclang="en" label="English"></video><figcaption>Screen recording · 16 seconds · Silent</figcaption><details><summary>Read the walkthrough</summary><ol><li>Open Map from the suggestions on Home.</li><li>Map shows which studies share a subject.</li><li>Switch to Time to see the studies in order.</li><li>Open the note from Feed. Keep the current mix playing until the listener pauses.</li></ol></details></figure>
+ 
+ <h2>How it works</h2><p>Check for shelf_wiki in your agent’s tools. The owner can define a subject with aliases and pin a source, a versioned finding or a contribution note ID with a custom short heading (up to 72 characters), a relation (example, supports, challenges, corrects, extends or question) and a reason. Switch between Feed, Map and Time at /wiki, or filter by any subject name or alias.</p>
+ <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/guide.md">Full architecture and routing guide ↗</a>
+ <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Find the Field Notes project in Tabor. Show me the decision, the phone test, any linked corrections and which findings the manual cites.</pre></div>
+ <h2>What to check</h2><p>Run pnpm janitor wiki --dry-run for recurring topics, pnpm janitor wiki --concept "Reviewing edits" --dry-run for exact phrase matches, or pnpm janitor wiki --auto --dry-run (or TABOR_JANITOR_WIKI=1 in the janitor loop) to propose cross-study subjects. Pending suggestions appear badged Suggested on your owner /wiki with Approve and Dismiss buttons and stay hidden from agents until approved. Only readers who can open a source see its links.</p>
+ <figure><a href="media/wiki-map.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/wiki-map.png" alt="Wiki Map connects Field Notes and Reviewing edits to their reviewed sources."></a><figcaption>Wiki Map connects Field Notes and Reviewing edits to their reviewed sources. Open the image to enlarge it.</figcaption></figure>
+ 
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_wiki</code> <small>read</small><br><small>Required inputs · None</small><p>Find access-checked linked sources, backlinks, custom headings and relations by subject, alias or source ID. Follow next with offset.</p></div><div><code>shelf_wiki_suggest</code> <small>curate</small><br><small>Required inputs · label, kind, links</small><p>Suggest a company or concept for review. Link a research finding by index and version, or an addition by its note ID.</p></div><div><code>shelf_wiki_manage</code> <small>owner</small><br><small>Required inputs · action and the fields for that action</small><p>Review suggestions, accept a subject, approve a link, define aliases or pin a source, finding or addition with a heading and relation.</p></div><div><code>shelf_uses</code> <small>read</small><br><small>Required inputs · id</small><p>Look up projects that cited this reference.</p></div></details>
+ <footer><a href="#zettelkasten">← Linked ideas</a><a href="#walk">Record a UI test →</a></footer></article>
 <article id="walk" data-terms="case study decision design alternatives screenshots viewport evidence walkthrough" tabindex="-1"><header><span>Linked research</span><button data-link>Copy link</button></header>
  <h1>How do I record a design decision and a UI walkthrough?</h1><p class="answer">Use a case study for the alternatives and a walkthrough for what happened on a particular build. Keep both as research pages so a later test can cite the exact decision.</p>
+ 
  
  
  
@@ -431,9 +507,10 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  
  <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_page_save</code> <small>page</small><br><small>Required inputs · title, body</small><p>Save a research study or Markdown report. Full writers can also save pages.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_cite</code> <small>write</small><br><small>Required inputs · work, itemIds</small><p>Record which references informed your work.</p></div></details>
- <footer><a href="#wiki">← Project wiki</a><a href="#draft">Draft a project update →</a></footer></article>
+ <footer><a href="#wiki">← Wiki: Feed, Map and Time</a><a href="#draft">Draft a project update →</a></footer></article>
 <article id="draft" data-terms="revisions conflicts handoff voice correction draft" tabindex="-1"><header><span>Linked research</span><button data-link>Copy link</button></header>
  <h1>How can an agent use the latest correction?</h1><p class="answer">Search for words from the correction. In the demo, searching for earlier suggestion finds the phone test and Claude’s note about which edit survived.</p>
+ 
  
  
  
@@ -443,12 +520,13 @@ TABOR_AGENT_SAVES=suggest</pre></div>
  
  <div class="prompt"><div><span>Ask your agent</span><button class="copy">Copy</button></div><pre>Find the latest test for Reject latest in the manual. Explain what happens to the first suggestion. Cite the exact finding and flag any corrections that disagree.</pre></div>
  <h2>What to check</h2><p>Use shelf_get with the reviewed handoff fields to recheck both revisions. If a source changed or left the shelf, stop and recheck the evidence. A verified handoff supports a draft. Publication needs its own review.</p>
+ <figure><a href="media/wiki-time.png" target="_blank" rel="noopener"><img loading="lazy" width="1635" height="930" src="media/wiki-time.png" alt="Wiki Time groups reviewed sources by UTC creation date with numbered jumps."></a><figcaption>Wiki Time groups reviewed sources by UTC creation date with numbered jumps. Open the image to enlarge it.</figcaption></figure>
  
- 
- <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Use kind page to narrow the search.</p></div><div><code>shelf_context</code> <small>read</small><br><small>Required inputs · None</small><p>Load kept references and owner notes on a topic.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_contribute</code> <small>write</small><br><small>Required inputs · id, text, work</small><p>Add an observation with credit to the contributor.</p></div></details>
+ <details class="tools"><summary>MCP tools for this task</summary><p>Your connection determines which tools appear. A page-only key can search and open its own pages.</p><div><code>shelf_search</code> <small>read</small><br><small>Required inputs · q</small><p>Search by words or meaning. Unfiltered queries also surface exact matching visible Wiki subjects and aliases. Use kind page to narrow the search.</p></div><div><code>shelf_context</code> <small>read</small><br><small>Required inputs · None</small><p>Load kept references and owner notes on a topic.</p></div><div><code>shelf_get</code> <small>read</small><br><small>Required inputs · id</small><p>Read one item, its notes and its findings.</p></div><div><code>shelf_contribute</code> <small>write</small><br><small>Required inputs · id, text, work</small><p>Add an attributed observation with its own stable note ID to a shared kept reference, study or report.</p></div></details>
  <footer><a href="#walk">← Record a UI test</a><a href="#trouble">Connection problems →</a></footer></article>
 <article id="trouble" data-terms="error 401 403 restart broken offline server trouble doctor reconnect not working missing tools fix" tabindex="-1"><header><span>Maintenance</span><button data-link>Copy link</button></header>
  <h1>Why can’t my agent find Tabor?</h1><p class="answer">Check the server, then the connection, then the permissions. A running shelf can still be invisible to a client that has an old tool list.</p>
+ 
  
  
  
@@ -465,6 +543,7 @@ pnpm -s tabor doctor</pre></div>
  <footer><a href="#draft">← Draft a project update</a><a href="#backup">Back up and upgrade →</a></footer></article>
 <article id="backup" data-terms="backup export restore migration update upgrade sqlite storage data folder" tabindex="-1"><header><span>Maintenance</span><button data-link>Copy link</button></header>
  <h1>How do I keep my shelf when I upgrade?</h1><p class="answer">Stop the server and workers first. Back up the entire data folder, including the database, keys and configuration, to a private location.</p>
+ 
  
  
  
@@ -539,5 +618,16 @@ for(const b of all('[data-step]'))b.onclick=()=>{
  const [editor,reader]=all('.link-demo .record p');
  editor.textContent=step<2?firstPose:secondPose;
  reader.textContent=['Only you can see the draft.',firstPose,firstPose,secondPose,'The old link returns 404.'][step];
+};
+
+const wikiViews={
+ feed:['Feed · Grouped by subject','Field Notes links Interactive sample rationale (supports) and Phone review check (example), plus Claude’s phone-test correction and a backlink to Reviewing edits.'],
+ map:['Map · Shared sources','Follow the lines from Field Notes and Reviewing edits to the phone test. Choose its dot to open the evidence behind both links.'],
+ time:['Time · UTC creation dates','Sources are grouped by UTC date with numbered jumps (1, 2) so you can see when the original study arrived and when the phone test followed.']
+};
+for(const b of all('[data-wiki-view]'))b.onclick=()=>{
+ const sample=b.closest('.sample'),[title,body]=wikiViews[b.dataset.wikiView];
+ for(const other of sample.querySelectorAll('[data-wiki-view]'))other.setAttribute('aria-pressed',String(b===other));
+ sample.querySelector('strong').textContent=title;sample.querySelector('.record p').textContent=body;
 };
 </script></html>
