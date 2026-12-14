@@ -17,6 +17,77 @@ export interface ShelfTool {
 
 /** Each schema as written in contracts/shelf, by its path there without .schema.json. */
 export const schemas: { readonly [name: string]: JsonSchema } = {
+  "agent-settings": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/agent-settings.schema.json",
+    "title": "AgentSettings",
+    "description": "Local worker preferences. Credentials and tool grants are outside this document.",
+    "x-schemaVersion": 1,
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "version"
+    ],
+    "properties": {
+      "version": {
+        "const": 1
+      },
+      "boards": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "enum": [
+              "claude",
+              "neon"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^(claude-|gemini-)[a-zA-Z0-9.-]{1,80}$"
+          },
+          "prompt": {
+            "$ref": "#/$defs/prompt"
+          }
+        }
+      },
+      "editor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string",
+            "pattern": "^gemini-[0-9]+(\\.[0-9]+)?-neon(-[a-z0-9]+)*$",
+            "maxLength": 90
+          },
+          "prompt": {
+            "$ref": "#/$defs/prompt"
+          }
+        }
+      },
+      "enrichment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$"
+          },
+          "prompt": {
+            "$ref": "#/$defs/prompt"
+          }
+        }
+      }
+    },
+    "$defs": {
+      "prompt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 3000,
+        "pattern": "\\S"
+      }
+    }
+  },
   "board": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/board.schema.json",
@@ -2690,6 +2761,9 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
                   "text"
                 ],
                 "properties": {
+                  "id": {
+                    "$ref": "../common.schema.json#/$defs/ulid"
+                  },
                   "by": {
                     "type": "string"
                   },
@@ -2772,7 +2846,7 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
         "minLength": 1,
         "maxLength": 160,
         "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
-        "description": "The article's title, one line (up to 160 characters)."
+        "description": "The article's title, one line. Agent editions need a subject title of at most 72 characters without a leading ticket or URL. The owner can use up to 160."
       },
       "summary": {
         "type": "string",
@@ -3798,6 +3872,10 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
             "text"
           ],
           "properties": {
+            "id": {
+              "$ref": "../common.schema.json#/$defs/ulid",
+              "description": "Permanent ID of this contribution."
+            },
             "by": {
               "type": "string"
             },
@@ -5203,6 +5281,10 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
               "minimum": 0,
               "description": "Higher is better; comparable only within one result."
             },
+            "note": {
+              "$ref": "../common.schema.json#/$defs/ulid",
+              "description": "Stable addition ID for this passage. Read it on the returned parent with shelf_get."
+            },
             "snippet": {
               "type": "string",
               "minLength": 1,
@@ -5216,6 +5298,27 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
         "type": "integer",
         "minimum": 0,
         "description": "How many visible items matched, before the limit."
+      },
+      "subjects": {
+        "type": "array",
+        "description": "Visible reviewed subjects matching the full query. Follow the ID with shelf_wiki. Separate from ranked results.",
+        "maxItems": 10,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        }
       },
       "meaningUnavailable": {
         "const": true,
@@ -5757,6 +5860,28 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
         "maxLength": 300,
         "pattern": "\\S",
         "description": "Why this source belongs on the subject page."
+      },
+      "note": {
+        "$ref": "../common.schema.json#/$defs/ulid",
+        "description": "Stable addition ID from shelf_get. Use instead of index and version."
+      },
+      "heading": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 72,
+        "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+        "description": "Short index title. Preserve the original title on the source."
+      },
+      "relation": {
+        "enum": [
+          "example",
+          "supports",
+          "challenges",
+          "corrects",
+          "extends",
+          "question"
+        ],
+        "description": "How this reference relates to the subject. Explain the connection in reason."
       }
     },
     "required": [
@@ -5858,6 +5983,28 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
               "minLength": 1,
               "maxLength": 300,
               "pattern": "\\S"
+            },
+            "note": {
+              "$ref": "../common.schema.json#/$defs/ulid",
+              "description": "Stable addition ID from shelf_get. Use instead of index and version."
+            },
+            "heading": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 72,
+              "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+              "description": "Short index title. Preserve the original title on the source."
+            },
+            "relation": {
+              "enum": [
+                "example",
+                "supports",
+                "challenges",
+                "corrects",
+                "extends",
+                "question"
+              ],
+              "description": "How this reference relates to the subject. Explain the connection in reason."
             }
           },
           "required": [
@@ -5871,11 +6018,17 @@ export const schemas: { readonly [name: string]: JsonSchema } = {
             "version": [
               "index"
             ]
+          },
+          "not": {
+            "required": [
+              "note",
+              "index"
+            ]
           }
         },
         "maxItems": 40,
         "minItems": 1,
-        "description": "Each source needs a reason. Research links also need index and version."
+        "description": "Give a reason for each source. Link a finding by index and version or an addition by note."
       }
     },
     "required": [
@@ -6179,6 +6332,11 @@ export const tools: readonly ShelfTool[] = [
                     "text"
                   ],
                   "properties": {
+                    "id": {
+                      "description": "A ULID in Crockford base32, upper case: 26 characters, time-ordered.",
+                      "type": "string",
+                      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                    },
                     "by": {
                       "type": "string"
                     },
@@ -6290,7 +6448,7 @@ export const tools: readonly ShelfTool[] = [
           "minLength": 1,
           "maxLength": 160,
           "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
-          "description": "The article's title, one line (up to 160 characters)."
+          "description": "The article's title, one line. Agent editions need a subject title of at most 72 characters without a leading ticket or URL. The owner can use up to 160."
         },
         "summary": {
           "type": "string",
@@ -10659,6 +10817,11 @@ export const tools: readonly ShelfTool[] = [
                     "text"
                   ],
                   "properties": {
+                    "id": {
+                      "description": "Permanent ID of this contribution.",
+                      "type": "string",
+                      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                    },
                     "by": {
                       "type": "string"
                     },
@@ -12844,6 +13007,11 @@ export const tools: readonly ShelfTool[] = [
               "text"
             ],
             "properties": {
+              "id": {
+                "description": "Permanent ID of this contribution.",
+                "type": "string",
+                "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+              },
               "by": {
                 "type": "string"
               },
@@ -19919,6 +20087,11 @@ export const tools: readonly ShelfTool[] = [
                 "minimum": 0,
                 "description": "Higher is better; comparable only within one result."
               },
+              "note": {
+                "description": "Stable addition ID for this passage. Read it on the returned parent with shelf_get.",
+                "type": "string",
+                "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+              },
               "snippet": {
                 "type": "string",
                 "minLength": 1,
@@ -19932,6 +20105,27 @@ export const tools: readonly ShelfTool[] = [
           "type": "integer",
           "minimum": 0,
           "description": "How many visible items matched, before the limit."
+        },
+        "subjects": {
+          "type": "array",
+          "description": "Visible reviewed subjects matching the full query. Follow the ID with shelf_wiki. Separate from ranked results.",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
         },
         "meaningUnavailable": {
           "const": true,
@@ -22831,6 +23025,29 @@ export const tools: readonly ShelfTool[] = [
           "maxLength": 300,
           "pattern": "\\S",
           "description": "Why this source belongs on the subject page."
+        },
+        "note": {
+          "description": "Stable addition ID from shelf_get. Use instead of index and version.",
+          "type": "string",
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+        },
+        "heading": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 72,
+          "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+          "description": "Short index title. Preserve the original title on the source."
+        },
+        "relation": {
+          "enum": [
+            "example",
+            "supports",
+            "challenges",
+            "corrects",
+            "extends",
+            "question"
+          ],
+          "description": "How this reference relates to the subject. Explain the connection in reason."
         }
       },
       "required": [
@@ -22955,6 +23172,29 @@ export const tools: readonly ShelfTool[] = [
                 "minLength": 1,
                 "maxLength": 300,
                 "pattern": "\\S"
+              },
+              "note": {
+                "description": "Stable addition ID from shelf_get. Use instead of index and version.",
+                "type": "string",
+                "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+              },
+              "heading": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 72,
+                "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+                "description": "Short index title. Preserve the original title on the source."
+              },
+              "relation": {
+                "enum": [
+                  "example",
+                  "supports",
+                  "challenges",
+                  "corrects",
+                  "extends",
+                  "question"
+                ],
+                "description": "How this reference relates to the subject. Explain the connection in reason."
               }
             },
             "required": [
@@ -22968,11 +23208,17 @@ export const tools: readonly ShelfTool[] = [
               "version": [
                 "index"
               ]
+            },
+            "not": {
+              "required": [
+                "note",
+                "index"
+              ]
             }
           },
           "maxItems": 40,
           "minItems": 1,
-          "description": "Each source needs a reason. Research links also need index and version."
+          "description": "Give a reason for each source. Link a finding by index and version or an addition by note."
         }
       },
       "required": [

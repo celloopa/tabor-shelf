@@ -4,11 +4,11 @@ Claude.ai, ChatGPT and Gemini's app connect to your shelf from their own servers
 address into the app's connector form, and your browser opens your shelf's own page asking
 **Let "…" use your shelf?** You press **Allow**. No key is copied anywhere.
 
-After that the app works like any other agent on your shelf. It can search and read your shared items, and its saves
+After that the app works like any other agent on your shelf. It can search and read your shared items (including exact visible Wiki subjects and backlinks), and its saves
 wait in **New saves** as suggestions. It never sees private or tossed items, and it can't review, keep, toss or mark
-anything private. You can disconnect it at any time.
+anything private. You can disconnect it at any time. See [How Tabor works](guide.md) for access checks and how linked notes behave across connected clients.
 
-Cloud apps refuse `localhost`, so your shelf first needs a public HTTPS address on port 443: a tunnel.
+Cloud connections are experimental. Cloud apps refuse `localhost`, so your shelf first needs a public HTTPS address on port 443: a tunnel.
 
 ## 1. Give the shelf a public address
 

@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Tabor · Agent settings</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#17201c;--muted:#54625a;--line:#d5dcd6;--green:#175e40;--paper:#f3f6f3}
+@media(prefers-color-scheme:dark){:root{--bg:#18201c;--fg:#edf5ee;--muted:#b3c6ba;--line:#445549;--green:#99dfba;--paper:#212e26}}
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;margin:auto;max-width:960px;padding:24px;background:var(--bg);color:var(--fg)}
+header,nav,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px}
+h1{font-size:24px;letter-spacing:-.6px;margin:24px 0 4px}h2{font-size:18px}p{margin:4px 0 16px;color:var(--muted)}
+button,textarea,select,input{font:inherit;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:100%}
+button,summary{cursor:pointer}nav{gap:4px;margin:22px 0;border-bottom:1px solid var(--line)}nav button{border:0;border-radius:0;border-bottom:3px solid transparent}
+[aria-pressed=true]{border-color:#d1971b;font-weight:600}label{display:block;font-weight:600;margin-top:14px}input,textarea,select{display:block;width:100%;margin:6px 0;font-weight:400}
+textarea{resize:vertical;min-height:146px}summary{color:var(--green);font-weight:600;padding:12px 0}pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 monospace}
+pre{background:var(--paper);padding:16px;border-radius:8px}.grid{display:grid;grid-template-columns:3fr 2fr;gap:36px}aside{background:var(--paper);padding:4px 20px 18px;border-radius:10px}
+aside p{margin-bottom:8px}section{padding:12px 0;border-top:1px solid var(--line)}.actions{margin:20px 0}#save{background:var(--green);color:var(--bg);font-weight:600}
+#status{color:var(--green)}[hidden]{display:none!important}@media(max-width:680px){body{padding:16px}.grid{display:block}nav button{padding:8px}aside{margin-top:16px}}
+</style>
+<header><strong>Tabor</strong><span>Local settings · Offline</span></header>
+<h1>Agent settings</h1>
+<p>Choose models and edit instructions for this installation. Import a settings file to see its overrides. This page starts with the repository defaults.</p>
+<nav aria-label="Worker"></nav>
+<div class="grid"><main><p id="role"></p>
+<label id="providerLabel">Board provider<select id="provider"><option value="claude">Claude</option><option value="neon">Neon</option></select></label>
+<label>Model<input id="model" list="choices" required autocomplete="off"></label><datalist id="choices"></datalist>
+<p id="hint"></p>
+<label>Editable instructions<textarea id="prompt" maxlength="3000"></textarea></label>
+<button id="reset">Reset this role</button>
+<details><summary>Inspect the prompt with sample data</summary><pre id="preview"></pre></details>
+</main><aside><h2>How the rules hold</h2><div id="rules"></div>
+<section><strong>CI</strong><p>The contract job checks generated types and runs the tests below. These are test names, not live run results.</p><code id="tests"></code></section>
+<section><strong>Concept index</strong><p>Code matches terms in findings and additions. The owner reviews proposals. This step has no model or prompt.</p></section>
+</aside></div>
+<div class="actions"><button id="save">Download settings</button><button id="load">Import JSON</button><input hidden id="file" type="file" accept=".json"></div>
+<p id="status" role="status"></p>
+<details><summary>Apply or roll back locally</summary><p>Check the file with <code>pnpm agent-settings check settings.json</code>. Set <code>TABOR_AGENT_SETTINGS_FILE</code> to its absolute path for the intended worker. Restart that worker after changing the file. To revert, restore the previous file or unset the variable and restart. Downloads do not change running workers.</p></details>
+<script>
+const config=/*CONFIG*/, $=id=>document.getElementById(id)
+const roles={
+ boards:['Boards','Propose boards and file kept material.','The controller checks board membership and placement limits. Claude also has a restricted tool list. Neon returns a plan without tools.','janitor.test.ts · janitor-neon.test.ts'],
+ editor:['Articles','Write a reader edition over an existing source.','The editor checks eligibility and source numbers. The server checks revisions, citations and voice.','neon-editor.test.ts · article-skill.test.ts · finding-anchors.test.ts'],
+ enrichment:['Enrichment','Describe and classify incoming material.','The provider receives a bounded data block. Code checks field lengths and allowed topics.','enrich.test.ts · describe-provider.test.ts']
+}
+let current='boards', draft={version:1}
+const pick=()=>draft[current]??={}
+const provider=()=>current==='boards'?pick().provider||'claude':current
+function render(){
+ const name=provider(),item=pick()
+ $('providerLabel').hidden=current!=='boards'
+ $('provider').value=current==='boards'?name:'claude'
+ $('model').value=item.model||config.models[name==='editor'?'neon':name]
+ $('choices').replaceChildren(...(name==='claude'?[config.models.claude,'claude-opus-5-5']:name==='enrichment'?[config.models.enrichment]:[config.models.neon,'gemini-4-neon']).map(s=>new Option(s,s)))
+ $('hint').textContent='Model IDs must be available on your provider. '+(current==='enrichment'?'Uses the configured connection. The CLI model flag takes precedence.':current==='editor'?'The editor requires Neon.':'Selecting a board provider overrides its environment default.')
+ $('prompt').value=item.prompt||config.guidance[current]
+ $('role').textContent=roles[current][1]
+ $('rules').replaceChildren()
+ for(const [label,text] of [['Runtime',roles[current][2]],['Skill guidance',current==='editor'?'tabor-article asks writers to attach one new observation to its source. A person still judges whether a new article earns its own question.':'The worker reads its instructions directly. No skill files are loaded.']]){
+ const h=document.createElement('strong'),p=document.createElement('p');h.textContent=label;p.textContent=text;$('rules').append(h,p)}
+ $('tests').textContent=roles[current][3]+' · linked-ideas.test.ts'
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===current)))
+ preview()
+}
+function preview(){
+ const instructions=$('prompt').value,t=config.templates[provider()]
+ $('preview').textContent=(provider()==='claude'?[t[0],instructions,...t.slice(1)]:provider()==='neon'?t.map(x=>instructions+'\n'+x):[instructions,...t]).join('\n\n')
+}
+for(const [id,[label]] of Object.entries(roles)){const b=document.createElement('button');b.textContent=label;b.dataset.id=id;b.onclick=()=>{current=id;render()};document.querySelector('nav').append(b)}
+$('provider').onchange=()=>{pick().provider=$('provider').value;delete pick().model;render()}
+$('model').oninput=()=>{if(current==='boards')pick().provider=$('provider').value;pick().model=$('model').value.trim()}
+$('prompt').oninput=()=>{pick().prompt=$('prompt').value;preview()}
+$('reset').onclick=()=>{delete draft[current];render()}
+function valid(d){
+ if(!d||d.version!==1||Object.keys(d).some(k=>!Object.hasOwn(config.schema.properties,k)))return false
+ for(const id of Object.keys(roles)){
+ const v=d[id];if(v===undefined)continue
+ if(!v||typeof v!=='object'||Array.isArray(v))return false
+ const props=config.schema.properties[id].properties
+ for(const [k,x] of Object.entries(v)){
+ if(!Object.hasOwn(props,k)||typeof x!=='string')return false
+ const rule=k==='prompt'?config.schema.$defs.prompt:props[k]
+ if(rule.enum&&!rule.enum.includes(x)||rule.pattern&&!new RegExp(rule.pattern).test(x)||[...x].length>rule.maxLength)return false
+ }
+ if(id==='boards'&&v.model&&!(v.provider==='neon'?new RegExp(config.schema.properties.editor.properties.model.pattern).test(v.model):v.provider==='claude'&&v.model.startsWith('claude-')))return false
+ }return true
+}
+$('save').onclick=()=>{
+ if(!valid(draft)){$('status').textContent='Check each role for an empty prompt or unsupported model ID.';return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}));a.download='settings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ $('status').textContent='Exported local overrides. Running workers are unchanged.'
+}
+$('load').onclick=()=>$('file').click()
+$('file').onchange=async()=>{try{const d=JSON.parse(await $('file').files[0].text());if(!valid(d))throw Error();draft=d;render();$('status').textContent='Loaded overrides.'}catch{$('status').textContent='Invalid settings file. Kept your draft.'}finally{$('file').value=''}}
+render()
+</script></html>

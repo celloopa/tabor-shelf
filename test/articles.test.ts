@@ -281,3 +281,12 @@ test("staleArticles: ids only, owner only; only an original whose newest edition
   assert.equal(staleArticles(h.shelf, h.owner, [h.idea.id]).size, 0);
   for (const a of [h.janitor, h.researcher, h.writer, h.reader]) assert.throws(() => staleArticles(h.shelf, a, ids), code("forbidden"));
 });
+
+test("direct curator saves enforce subject titles while the owner retains editorial control", t => {
+  const h = setup();
+  t.after(() => h.shelf.close());
+  const { revision } = articleSource(h.shelf, h.owner, h.report.id)!;
+  const d = { ...draft(), title: "LAB-12: Test results" };
+  assert.throws(() => saveArticle(h.shelf, h.janitor, h.report.id, revision, d), /short subject title/);
+  assert.ok(saveArticle(h.shelf, h.owner, h.report.id, revision, d).changed);
+});

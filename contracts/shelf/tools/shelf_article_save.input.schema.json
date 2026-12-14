@@ -11,7 +11,7 @@
   "properties": {
     "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "The original's id." },
     "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The revision shelf_article_queue answered for it." },
-    "title": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[^\\u0000-\\u001f\\u007f]+$", "description": "The article's title, one line (up to 160 characters)." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[^\\u0000-\\u001f\\u007f]+$", "description": "The article's title, one line. Agent editions need a subject title of at most 72 characters without a leading ticket or URL. The owner can use up to 160." },
     "summary": { "type": "string", "minLength": 1, "maxLength": 400, "description": "A short summary (up to 400 characters)." },
     "markdown": { "type": "string", "minLength": 1, "maxLength": 30000, "description": "The article in Markdown (up to 30,000 characters), with relevant figures as captioned images." },
     "changes": { "type": "string", "maxLength": 600, "description": "What changed since the last edition, in your own words (up to 600 characters; may be empty)." }

@@ -3,13 +3,14 @@
 // escaped, so nothing in them can close the block or pass for instructions. The answer is checked against the contract
 // and the vocabulary: extra keys are ignored, a long field is cut, an out-of-vocabulary topic is dropped, and a broken
 // answer gets one retry. Nothing here logs; the worker logs {id, ms, tokens, outcome} only.
+import { guidance, settings } from "../agents/settings.ts";
 import { configuredDirect } from "./describe-provider.ts";
 import type { Classifiers, ItemKind, ItemType, Topic } from "../generated/types.ts";
 import { vocabulary } from "../generated/contract.ts";
 import { EnrichError } from "./errors.ts";
 import { clean, type Meta, type Platform } from "./fetch-meta.ts";
 
-const MODEL = "gpt-6-luna";
+export const MODEL = "gpt-6-luna";
 const EFFORT = "low";
 export const LIMITS = { description: 600, why: 140, title: 120, topics: 6 } as const;
 
@@ -180,10 +181,11 @@ interface DescribeDeps { direct?: DirectFn; model?: string; effort?: Effort; env
  * when the second answer is still structurally broken. A vocabulary miss on the second answer is repaired to `other`.
  */
 export async function describe(input: DescribeInput, deps: DescribeDeps = {}): Promise<DescribeResult> {
+  const pref = settings(deps.env ?? process.env).enrichment;
   let direct = deps.direct;
   try { direct ??= await configuredDirect(deps.env); } catch { throw new EnrichError("model-error"); }
   if (!direct) return metadataOnly(input);
-  const opts: DirectOptions = { model: deps.model ?? deps.env?.TABOR_DESCRIBE_MODEL ?? process.env.TABOR_DESCRIBE_MODEL ?? MODEL, effort: deps.effort ?? EFFORT, json: true, system: SYSTEM };
+  const opts: DirectOptions = { model: deps.model ?? pref?.model ?? deps.env?.TABOR_DESCRIBE_MODEL ?? process.env.TABOR_DESCRIBE_MODEL ?? MODEL, effort: deps.effort ?? EFFORT, json: true, system: (pref?.prompt ?? guidance.enrichment) + "\n" + SYSTEM };
   const tokens = { input: 0, output: 0 };
   let ms = 0;
   let reason: string | undefined;

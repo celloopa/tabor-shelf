@@ -1,7 +1,7 @@
 # Install prompt
 
 Copy everything in the box into Claude Code, Codex or any agent with a shell. It installs Tabor shelf on this
-computer and connects the agent to it. To do the same by hand, follow the [README](README.md).
+computer and connects the agent to it. To do the same by hand, follow the [README](README.md). After setup, use the [guide to linked ideas and agent settings](docs/guide.md).
 
 ````text
 Install Tabor shelf, a self-hosted reference shelf, on this computer and connect yourself to it. Run the commands

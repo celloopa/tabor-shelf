@@ -33,6 +33,7 @@
           "text"
         ],
         "properties": {
+          "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "Permanent ID of this contribution." },
           "by": {
             "type": "string"
           },

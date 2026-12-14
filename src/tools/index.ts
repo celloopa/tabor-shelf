@@ -339,9 +339,13 @@ const RUN: Record<ShelfToolName, Run> = {
   shelf_save_many: saveMany,
   shelf_search: async (ctx, a) => {
     const r = await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...subjectFilter(ctx, a), ...(a.mode ? { mode: a.mode } : {}), ...pacificFilters(pick(a, READ_FILTER_KEYS)) });
+    const subjects = Object.keys(a).every(k => ["q", "limit", "mode"].includes(k)) && a.mode !== "meaning"
+      ? new Wiki(ctx.shelf).entries(ctx.actor, a.q) : [];
     return {
+      ...(subjects.length ? { subjects } : {}),
       mode: r.mode,
-      hits: r.hits.map(({ item, score, snippet }) => ({
+      hits: r.hits.map(({ item, score, snippet, note }) => ({
+        ...(note ? { note } : {}),
         // A single report can be 100k characters. Keep room for other results in the agent's context.
         item: !a.kind && item.kind === "page" && item.body && item.body.length > 800
           ? { ...item, body: item.body.slice(0, 800).replace(/[\uD800-\uDBFF]$/, "") + "…" } : item,
@@ -350,7 +354,7 @@ const RUN: Record<ShelfToolName, Run> = {
       })),
       total: r.total,
       ...(r.meaningUnavailable ? { meaningUnavailable: true } : {}),
-      thirdParty: partyFor(r.hits.map((h) => h.item), ["snippet"]),
+      thirdParty: partyFor(r.hits.map((h) => h.item), subjects.length ? ["snippet", "subjects.name"] : ["snippet"]),
     };
   },
   shelf_get: getOne,

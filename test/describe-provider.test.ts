@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { guidance } from "../src/agents/settings.ts";
 import { configuredDirect } from "../src/enrich/describe-provider.ts";
 import { buildPrompt, describe, metadataOnly, SYSTEM, type DescribeInput } from "../src/enrich/describe.ts";
 import { runOnce, type LogLine } from "../src/enrich/worker.ts";
@@ -71,7 +72,7 @@ test("OpenAI-compatible provider receives the existing capped prompt, JSON outpu
       assert.ok(init?.signal);
       assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${f.key}`);
       assert.deepEqual(JSON.parse(String(init?.body)), { model: "test-model", messages: [
-        { role: "system", content: SYSTEM }, { role: "user", content: buildPrompt(input) },
+        { role: "system", content: guidance.enrichment + "\n" + SYSTEM }, { role: "user", content: buildPrompt(input) },
       ], response_format: { type: "json_object" }, max_completion_tokens: 1200, stream: false });
       return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 12, completion_tokens: 7 } });
     } });

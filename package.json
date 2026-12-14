@@ -8,6 +8,7 @@
   },
   "packageManager": "pnpm@11.0.3",
   "scripts": {
+    "agent-settings": "node bin/agent-settings.ts",
     "gen": "node --experimental-strip-types --no-warnings scripts/gen.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --experimental-strip-types --no-warnings test/*.test.ts",

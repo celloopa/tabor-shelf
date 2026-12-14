@@ -4,7 +4,8 @@ Tabor shelf is one reference memory that you and your agents save into and searc
 Keep links, ideas, notes, reports and media together, with your own notes and the agents that saved them.
 Run it on your computer or a small server, and connect an MCP client to the same shelf.
 Want your agent to install it? [Copy the install prompt](INSTALL_PROMPT.md) into Claude Code, Codex or any agent with a shell.
-Setting it up with an AI agent? Point it at [AGENTS.md](AGENTS.md): what the shelf holds, its tools, and three ways to fit it to how you work.
+Setting it up with an AI agent? Point it at [the agent guide](AGENTS.md): what the shelf holds, its tools, and three ways to fit it to how you work.
+Want to understand linked ideas, Wiki Feed/Map/Time views, agent settings and model routing? Read [How Tabor works](docs/guide.md).
 
 You need Linux or macOS (Windows through WSL), git, curl, **Node 24 or newer** (tested on 24 and 26) and **pnpm 11**.
 No Node yet? Install it from [nodejs.org](https://nodejs.org) or with a version manager (`fnm install 24`), then `corepack enable` gives you pnpm.
@@ -109,7 +110,7 @@ Say you remember seeing Undo under an agent's reply. Ask another agent to find t
 
 "Remove from shelf" takes the page off the boards and out of ordinary search. You keep its link and citations. Anyone with shelf read access can still read it.
 
-See [the example study and citation](docs/for-your-agent.md#save-research-for-another-project) for the JSON.
+See [the example study and citation](AGENTS.md#save-research-for-another-project) for the JSON.
 In the terminal, take the ID from the end of the page link and use the version you read. Finding numbers start at 0.
 
 ```text
@@ -122,23 +123,50 @@ shelf uses PAGE_ID
 
 To take the study off the shelf later, use `shelf reference PAGE_ID --remove`.
 
+## Linked ideas, Wiki views and agent settings
+
+Tabor connects saved links, research studies and attributed corrections (`shelf_contribute`) through reviewed subjects (`company`, `concept`, `project` or `area`) with exact aliases and backlinks.
+Open **Wiki** (`/wiki`) while signed in as the owner to browse reviewed sources in **Feed** (grouped by subject with custom headings and relations), **Map** (SVG bipartite graph of subjects and sources) or **Time** (UTC creation-date timeline). Unfiltered word and hybrid searches surface exact matching visible subjects alongside item hits. A board placement or Wiki link suggests a connection; call `shelf_cite` separately to record actual use.
+
+To inspect fixed prompt templates, tune role instructions (`boards`, `editor`, `enrichment`) or choose local provider/model overrides without touching running workers:
+
+```bash
+pnpm agent-settings open ./tabor-agent-settings.html
+pnpm agent-settings check ./settings.json
+```
+
+Set `TABOR_AGENT_SETTINGS_FILE` to the checked file's absolute path for the worker you want to configure and restart that worker. Unset the variable or restore the earlier file and restart to roll back. Settings files cannot add tools or widen permissions.
+
+To check whether a draft point overlaps recent local offers and verify shared kept sources before writing, run the read-only helper:
+
+```bash
+node --experimental-strip-types --no-warnings bin/angles.ts \
+  --q "upload limits" --point "Reject oversized files at the server" --history ./recent-offers.txt
+```
+
+Open Home to explore up to three topics from your shelf. Ranking runs locally. See [How Tabor works](docs/guide.md), the [optional content workflow](skills/tabor-content/SKILL.md) and [release notes](CHANGELOG.md).
+
 ## Optional curator
 
-The janitor (`pnpm janitor`) proposes boards, waits for your approval on the shelf page, then files kept items.
-It uses the Claude Agent SDK and your machine's Claude Code login. Sign in with `claude`; leave
-`ANTHROPIC_API_KEY` unset to use that subscription rather than an API key.
+The janitor (`pnpm janitor`) is optional and off by default. It proposes boards, waits for your approval on the shelf page, then files kept items. It can also draft reader editions (`edit`) and run model-free Wiki subject proposals (`wiki`).
+Board planning uses the Claude Agent SDK by default (`TABOR_JANITOR_PROVIDER=claude`, default `claude-sonnet-5-5`) with your machine's Claude Code login. Leave `ANTHROPIC_API_KEY` unset to use that login without an API key. On Linux, you can set `TABOR_JANITOR_PROVIDER=neon` (`gemini-4-neon-medium`) to run a sandboxed tool-free planner through `/usr/bin/bwrap` and Antigravity CLI.
 
 1. Mint a janitor key with `shelf:read,shelf:curate` scopes, redirecting stdout to a private file as in the install guide.
 2. Set `TABOR_SHELF_URL` (required, path included) and `TABOR_JANITOR_KEY_FILE`.
 3. Run `pnpm janitor propose --dry-run`, then `pnpm janitor propose`. Approve or reject the set on your shelf page.
 4. Run `pnpm janitor file`; add `--loop` to check every two minutes. The model runs only for unjudged items.
+5. Optional model-free Wiki proposals: `pnpm janitor wiki --dry-run` (recurring topics), `pnpm janitor wiki --concept "Reviewing edits" --dry-run` (exact phrase matches in current findings and additions) or `pnpm janitor wiki --focused --dry-run --with-uses`. Drop `--dry-run` to submit proposals for owner review in `shelf_wiki_manage`.
+6. Optional Linux Neon article editor: `pnpm janitor edit --dry-run`, then `pnpm janitor edit` (or set `TABOR_JANITOR_EDIT=1` in `file --loop` with `TABOR_JANITOR_PROVIDER=neon` to draft at most 2 articles every 15 minutes).
 
-Optional settings: `TABOR_JANITOR_MODEL` (default `claude-sonnet-5-5`), `TABOR_JANITOR_MAX_TURNS` (30),
-`TABOR_JANITOR_MAX_ITEMS` (500, at most 2000), and `TABOR_JANITOR_RECONSIDER_DAYS` (14).
+Optional settings: `TABOR_JANITOR_PROVIDER` (`claude` or `neon`, default `claude`), `TABOR_JANITOR_MODEL` (default `claude-sonnet-5-5`, or `gemini-4-neon-medium` in `neon` mode), `TABOR_JANITOR_MAX_TURNS` (30), `TABOR_JANITOR_MAX_ITEMS` (500, at most 2000), `TABOR_JANITOR_RECONSIDER_DAYS` (14), `TABOR_JANITOR_EDIT` (`1` enables the Neon loop editor hook), `TABOR_JANITOR_EDIT_STATE` and `TABOR_AGENT_SETTINGS_FILE`.
 `pnpm janitor leftovers` shows items that fit no approved board. Their ids, reasons and times are stored in
 `TABOR_JANITOR_STATE` (default `~/.local/share/tabor-shelf/janitor-state.json`, mode 600), and reconsidered after
 14 days or a new board approval. Loop output is one JSON line per pass; errors back off 1, 5, then 15 minutes.
-`--debug` shows SDK stderr with the shelf key scrubbed.
+`--debug` shows SDK stderr with the shelf key scrubbed. Stop the process (and leave `TABOR_AUTO_INTAKE` unset) to run with zero background curation.
+
+## Upgrade an existing local shelf
+
+Stop the server and any workers first, then back up your entire data directory (`~/.local/share/tabor` by default, including `shelf.db`, `files/`, `owner.key`, `agent.key` and `.env`) to a private location. Pull the pinned revision, run `scripts/install.sh` (which preserves existing data, keys and `.env`), then verify with `pnpm -s tabor doctor`, a search for a known item and one attachment readback. See [deploy.md](docs/deploy.md#back-up-restore-and-roll-back) for Docker backup, restore and rollback details.
 
 ## Develop
 

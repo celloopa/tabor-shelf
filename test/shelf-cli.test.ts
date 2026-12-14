@@ -441,3 +441,29 @@ test("against the real server: page --research, get, reference, cite exactly and
     assert.match(uses.out(), /writer WEB-1 · https:\/\/example\.com\/editor · cited version 1, finding 1 · now version 2 · finding 1 is now 2$/m);
   } finally { h.app.page.shutdown(); h.shelf.close(); }
 });
+
+test("editorial offers stay local and retracted sources stay out", async () => {
+  const { angles } = await import("../bin/angles.ts");
+  const opts = ["--q", "design system", "--history", "/offers", "--point"];
+  const { io, out, sent } = fakeIo({ files: { "/keys/lead.key": KEY, "/offers": "reuse existing design components" } });
+  await angles([...opts, "existing components reuse"], io);
+  assert.match(out(), /Hold/);
+  assert.equal(sent.length, 0);
+  const shared = item({ id: ITEM, title: "Design system empty states", state: "kept", visibility: "shared" });
+  for (const visibility of ["shared", "private"]) {
+    const calls: string[] = [];
+    const f = fakeIo({ files: { "/keys/lead.key": KEY, "/offers": "reuse existing design components" },
+      fetch: async (_url, init) => {
+        const { params } = JSON.parse(String(init?.body));
+        calls.push(params.name);
+        assert.doesNotMatch(String(init?.body), /reuse existing/);
+        const body = params.name === "shelf_search" ? { hits: [{ item: shared }] } :
+          params.name === "shelf_uses" ? { id: ITEM, uses: [] } : { item: { ...shared, visibility } };
+        return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(body) }] } });
+      } });
+    await angles([...opts, "document empty states"], f.io);
+    assert.deepEqual(calls, ["shelf_search", "shelf_uses", "shelf_get"]);
+    assert.equal(f.out().includes(ITEM), visibility === "shared");
+    assert.equal(f.out().includes(BANNER), visibility === "shared");
+  }
+});

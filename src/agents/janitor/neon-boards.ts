@@ -41,6 +41,7 @@ export const defaultNeonJson: NeonJsonFn = async (input) => {
 
 export async function planNeonPropose(opts: {
   neonJson?: NeonJsonFn | undefined;
+  guidance?: string;
   model: string;
   items: any[];
   boards: Array<{ name: string; intention: string; itemCount: number }>;
@@ -58,7 +59,7 @@ export async function planNeonPropose(opts: {
     leftovers: opts.leftovers,
   });
   const run = opts.neonJson ?? defaultNeonJson;
-  const raw = await run({ prompt, schema: PROPOSE_PLAN_SCHEMA, model: opts.model });
+  const raw = await run({ prompt: (opts.guidance ? opts.guidance + "\n" : "") + prompt, schema: PROPOSE_PLAN_SCHEMA, model: opts.model });
   return validateProposePlan(raw, opts.items.map((it) => it.id));
 }
 
@@ -73,6 +74,7 @@ export async function applyNeonPropose(call: CallTool, plan: ProposePlan): Promi
 
 export async function planNeonFile(opts: {
   neonJson?: NeonJsonFn | undefined;
+  guidance?: string;
   model: string;
   items: any[];
   boards: Array<{ name: string; intention: string; itemCount: number }>;
@@ -82,7 +84,7 @@ export async function planNeonFile(opts: {
     boards: opts.boards,
   });
   const run = opts.neonJson ?? defaultNeonJson;
-  const raw = await run({ prompt, schema: FILE_PLAN_SCHEMA, model: opts.model });
+  const raw = await run({ prompt: (opts.guidance ? opts.guidance + "\n" : "") + prompt, schema: FILE_PLAN_SCHEMA, model: opts.model });
   return validateFilePlan(raw, opts.items.map((it) => it.id), opts.boards.map((b) => b.name));
 }
 

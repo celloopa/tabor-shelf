@@ -331,7 +331,7 @@ test("the shelf's own words: You for the owner, home-zone times, plain filters, 
   assert.match(all, /href="\/apps">Connected apps<\/a><form method="post" action="\/signout">/);
   // Home's count of new matches the New saves stack.
   const home = await h.html(s, "/");
-  assert.match(home, /<h1>Boards<\/h1><span class="newn">1 new<\/span>/);
+  assert.match(home, /<h2>Boards<\/h2><span class="newn">1 new<\/span>/);
   assert.match(home, /<span class="h">New saves<\/span><span class="num">1<\/span>/);
   const board = await h.html(s, `/?board=${h.shelf.listBoards({ actor: h.owner }).find((b) => b.name === "Boardy")!.id}`);
   assert.match(board, /<nav class="seg" aria-label="Filter by use">/);
@@ -417,4 +417,22 @@ test("a panel filters after the global handoff and citation limits", t => {
     INSERT INTO citations(id,item_id,work_ticket,work_key,by,key_name,at)
     SELECT printf('%05d',x), CASE WHEN x=1 THEN ? ELSE ? END, 'APP-'||x, 'APP-'||x, 'researcher', 'researcher', '2026-11-01' FROM n`).run(one!, two!);
   assert.deepEqual(listUses(h.shelf, actor, { panel: { id: one!, known: ["researcher"] } }), []);
+});
+
+test("Home explains a kept recommendation once, drops private sources, and ignores agent-only suggestions", async t => {
+  const h = setup();
+  t.after(() => { h.app.shutdown(); h.shelf.close(); });
+  const [id] = h.kept(["Sketch <script>example</script>"]);
+  const other = h.shelf.save({ actor: h.researcher, url: "https://example.com/untested" }).item!.id;
+  h.board("Drawing", [id!, other]);
+  const session = await h.session();
+  const home = await h.html(session, "/");
+  const section = home.split('class="discover"')[1]!.split("</section>")[0]!;
+  assert.match(section, /You saved a reference on this topic/);
+  assert.doesNotMatch(section, /Wiki views/);
+  assert.equal(section.match(/class="discover-entry"/g)?.length, 1);
+  assert.ok(!section.includes(other));
+  assert.ok(section.includes("&lt;script&gt;"));
+  h.shelf.setVisibility({ actor: h.owner, id: id!, visibility: "private" });
+  assert.doesNotMatch(await h.html(session, "/"), /class="discover"/);
 });

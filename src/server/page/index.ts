@@ -1,4 +1,5 @@
-import { readWiki } from "../wiki.ts";
+import { wikiChart } from "./wiki-chart.ts";
+import { matchesSubject, readOwnerWiki, reviewWikiSuggestion, type WikiShow } from "../wiki.ts";
 import { articleViews, staleArticles, workNotes, type ArticleView } from "../articles.ts";
 // His shelf page (spec part 7, APP-23): server-rendered HTML behind his owner key, mounted in createApp.
 //   GET  /                    the shelf: tabs To review (suggested), Shelf (kept), Tossed; search; filters
@@ -35,7 +36,7 @@ import { PendingReviews, UNDO_MS } from "./pending.ts";
 import { KIT_CSS } from "./kit-css.ts";
 import { esc, safeHref } from "./html.ts";
 import { typedPage, frameDocument, FRAME_CSP, pagePreviews } from "./typed.ts";
-import { layout, reportPage, signinPage } from "./render.ts";
+import { button, hidden, layout, reportPage, signinPage } from "./render.ts";
 import { Library, type AllState, type Show, type TrailOnly, type View } from "./library.ts";
 import { libraryPage, panelPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
 import { AgentsReader } from "./agents.ts";
@@ -208,6 +209,20 @@ function safeBack(v: unknown, base: string): string {
   return typeof v === "string" && /^\/(?![/\\])[^\s]*$/.test(v) && v.length < 2000 && v.startsWith(home) ? v : home;
 }
 
+/** A local /wiki path on this site (under the base path) to come back to after reviewing a Wiki suggestion. */
+function safeWikiBack(v: unknown, base: string): string {
+  const fallback = `${base}/wiki`;
+  if (typeof v !== "string" || !/^\/(?![/\\])[^\s]*$/.test(v) || v.length >= 2000) return fallback;
+  try {
+    const u = new URL(v, "http://x");
+    if (u.origin !== "http://x" || u.pathname !== fallback) return fallback;
+    u.searchParams.delete("said");
+    return u.pathname + u.search;
+  } catch {
+    return fallback;
+  }
+}
+
 /** What a no-script form says when it comes back (spec parts 7 and 17): one fixed line per outcome, carried as
  *  ?said=<code> on the 303 back, so no text from the request is ever shown. An ok line is a status; the rest are
  *  refusals, shown as the page's notice. The mark is one-time: the page's own forms come back without it. */
@@ -234,6 +249,10 @@ const SAID = {
   "picked-up": { ok: false, text: "They've already picked it up, so it stays with them." },
   "intake-undone": { ok: true, text: "Undone. The original is still available." },
   "intake-stale": { ok: false, text: "This save has changed or was already undone. Check the latest entry." },
+  "wiki-approved": { ok: true, text: "Approved for your Wiki." },
+  "wiki-dismissed": { ok: true, text: "Suggestion dismissed." },
+  "wiki-stale": { ok: false, text: "That suggestion is no longer available." },
+  "wiki-failed": { ok: false, text: "Couldn't update that suggestion. Try again." },
   failed: { ok: false, text: "That didn't go through. Try again." },
 } as const;
 type Said = keyof typeof SAID;
@@ -314,24 +333,144 @@ export function createPage(deps: PageDeps): Page {
   app.get(at("/wiki"), c => {
     const session = sessionOf(c);
     if (!session) return c.redirect(at("/signin"), 303);
-    const subject = c.req.query("subject");
+    const subject = c.req.query("subject")?.trim();
     const includeArchives = c.req.query("archive") === "1";
     const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
-    const url = (id = "", start = 0, archive = includeArchives) =>
-      esc(at("/wiki?") + new URLSearchParams({ subject: id, offset: String(start), archive: archive ? "1" : "0" }));
-    const { pages, sources, next } = readWiki(shelf, session.actor, { ...(subject ? { subject } : {}), includeArchives, offset });
-    const sections = pages.filter(p => !subject || p.id === subject).map(p =>
-      `<section><span class="eyebrow">${esc(p.kind)}</span><h2><a href="${url(p.id)}">${esc(p.name)}</a>${p.archived ? " (archived)" : ""}</h2>${p.links.map(link => {
+    const requested = c.req.query("view");
+    const view = requested === "map" || requested === "time" ? requested : "feed";
+    const requestedShow = c.req.query("show");
+    const show: WikiShow = requestedShow === "approved" || requestedShow === "suggested" ? requestedShow : "all";
+    const focus = c.req.query("focus")?.trim();
+    const rawUrl = (id = "", start = 0, archive = includeArchives, mode: string = view, focusId = "", showMode: WikiShow = show) => {
+      const params = new URLSearchParams({ subject: id, offset: String(start), archive: archive ? "1" : "0", view: mode });
+      if (showMode !== "all") params.set("show", showMode);
+      if (focusId) params.set("focus", focusId);
+      return at("/wiki?") + params.toString();
+    };
+    const url = (id = "", start = 0, archive = includeArchives, mode: string = view, focusId = "", showMode: WikiShow = show) =>
+      esc(rawUrl(id, start, archive, mode, focusId, showMode));
+    if (session.actor.handle !== shelf.ownerHandle || !session.actor.scopes.includes("shelf:owner") || shelf.accessLevel(session.actor) !== "write") {
+      return html(c, layout("Wiki", `<main class="report wiki"><p class="err" role="alert">Only the shelf owner can open this view.</p></main>`, { base, bodyClass: "page-report" }), 403);
+    }
+    const wikiSlice = readOwnerWiki(shelf, session.actor, { ...(subject ? { subject } : {}), includeArchives, offset, show });
+    const { pages, sources, next, suggestedTopicsCount, suggestedLinksCount } = wikiSlice;
+    const totalSuggested = suggestedTopicsCount + suggestedLinksCount;
+    const visible = pages.filter(p => !subject || matchesSubject(p, subject));
+    const ids = [...new Set(sources.map(s => s.id))];
+    const itemsById = ids.length ? shelf.getMany({ actor: session.actor, ids }) : new Map();
+    const back = backOf(c);
+    const reviewAction = (opts: { action: "accept" | "approve" | "dismiss"; id: string; label: string; style: "primary" | "secondary"; context: string }) =>
+      `<form class="wiki-review-form" method="post" action="${esc(at("/wiki/review"))}">` +
+      `${hidden("csrf", session.csrf)}${hidden("action", opts.action)}${hidden("id", opts.id)}${hidden("back", back)}` +
+      `${button(opts.style, esc(opts.label), { size: "touch", cls: `wiki-review-btn wiki-review-${opts.action}`, attrs: ` aria-label="${esc(`${opts.label}: ${opts.context}`)}"` })}</form>`;
+    const openTarget = (source: (typeof sources)[number], item: ReturnType<typeof itemsById.get>) => {
+      const note = source.note;
+      const isPage = Boolean(source.finding || item?.kind === "page");
+      const fragment = note ? "#note-" + note : source.finding ? "#f-" + (source.finding.index + 1) : "";
+      const returnTo = rawUrl(subject ?? "", offset, includeArchives, view, view === "feed" ? "" : source.id, show)
+        + (view === "feed" ? "#source-" + ids.indexOf(source.id) : "#wiki-evidence");
+      const href = isPage ? at("/p/") + source.id + "?back=" + encodeURIComponent(returnTo) + fragment
+        : at("/?item=") + source.id + fragment;
+      const label = note ? "Open work note" : source.finding ? "Open finding" : isPage ? "Open research page" : "Open shelf item";
+      return { href, label };
+    };
+    const chartResult = view === "feed" ? { html: "", selectedId: "" } : wikiChart({
+      view,
+      pages: visible,
+      sources,
+      itemsById,
+      focusId: focus,
+      hasMore: next !== undefined,
+      subjectUrl: id => rawUrl(id, 0, includeArchives, view, "", show),
+      focusUrl: id => rawUrl(subject ?? "", offset, includeArchives, view, id, show) + "#wiki-evidence",
+      openUrl: openTarget,
+      reviewAction,
+    });
+    const marked = new Set<string>();
+    const sections = visible.map(p => {
+      const distinctCount = new Set(p.links.map(l => sources.find(s => s.target === l.target)?.id).filter(Boolean)).size;
+      const cards = p.links.map(link => {
         const source = sources.find(s => s.target === link.target)!;
         const others = pages.filter(other => other.id !== p.id && source.backlinks.includes(other.id));
-        return `<article><h3><a href="${at(source.finding ? "/p/" : "/?item=")}${esc(source.id)}${source.finding ? "#f-" + (source.finding.index + 1) : ""}">${esc(source.title)}</a></h3>
-          <p>${esc(link.reason)}</p>${source.finding ? `<blockquote>${esc(source.finding.claim)}</blockquote>` : ""}
-          ${source.notes.map(n => `<p class="wiki-note"><b>${esc(n.by)}</b> · ${esc(n.text)}</p>`).join("")}
-          ${others.length ? "<p>Also in " + others.map(o => `<a href="${url(o.id)}">${esc(o.name)}</a>`).join(", ") + "</p>" : ""}</article>`;
-      }).join("")}</section>`).join("");
-    return html(c, layout("Wiki", `<main class="report wiki"><nav><a href="${at("/")}">Tabor shelf</a> · <a href="${url()}">All subjects</a> ·
-      <a href="${url("", 0, !includeArchives)}">${includeArchives ? "Hide archived projects" : "Show archived projects"}</a></nav>
-      <h1>Wiki</h1>${sections || "<p>No linked references here yet.</p>"}${next ? `<a href="${url(subject, next)}">More references</a>` : ""}</main>`, { base, bodyClass: "page-report" }));
+        const open = openTarget(source, itemsById.get(source.id));
+        const number = ids.indexOf(source.id);
+        const anchor = marked.has(source.id) ? "" : ` id="source-${number}" tabindex="-1"`;
+        marked.add(source.id);
+        const cardClasses = [
+          chartResult.selectedId && chartResult.selectedId === source.id ? "is-focused" : "",
+          link.suggested ? "wiki-card-suggested" : "",
+        ].filter(Boolean).join(" ");
+        const cardClsAttr = cardClasses ? ` class="${cardClasses}"` : "";
+        const badges = [
+          source.note ? `<span class="wiki-badge wiki-badge-note">Work note</span>` : "",
+          link.suggested ? (p.suggested ? "" : `<span class="wiki-badge wiki-badge-suggested">Suggested</span>`)
+            : `<span class="wiki-badge">${link.pinned ? "Pinned" : "Approved"}</span>`,
+          link.relation ? `<span class="wiki-rel">${esc(link.relation)}</span>` : "",
+        ].filter(Boolean).join("");
+        const linkReviewActs = !p.suggested && link.suggested && link.reviewKind === "link" && link.reviewId
+          ? `<div class="wiki-review-acts">${
+            reviewAction({ action: "approve", id: link.reviewId, label: "Approve", style: "primary", context: link.heading || source.title })
+          }${
+            reviewAction({ action: "dismiss", id: link.reviewId, label: "Dismiss", style: "secondary", context: link.heading || source.title })
+          }</div>`
+          : "";
+        return `<article${anchor}${cardClsAttr}><div class="wiki-card-top"><h3>${view === "time" ? number + 1 + ". " : ""}<a href="${esc(open.href)}">${esc(link.heading || source.title)}</a></h3><div class="wiki-card-badges">${badges}</div></div>` +
+          `<p>${esc(link.reason)}</p>${source.finding ? `<blockquote>${esc(source.finding.claim)}</blockquote>` : ""}` +
+          `${source.notes.map(n => `<p class="wiki-note"><b>${esc(n.by)}</b> · ${esc(n.text)}</p>`).join("")}` +
+          `${others.length ? `<p class="wiki-also">Also in ` + others.map(o => `<a href="${url(o.id)}">${esc(o.name)}</a>`).join(", ") + "</p>" : ""}` +
+          `${linkReviewActs}</article>`;
+      }).join("");
+      const topicReviewActs = p.suggested && p.reviewKind === "draft" && p.reviewId
+        ? `<div class="wiki-review-acts">${
+          reviewAction({ action: "accept", id: p.reviewId, label: "Approve topic", style: "primary", context: p.name })
+        }${
+          reviewAction({ action: "dismiss", id: p.reviewId, label: "Dismiss", style: "secondary", context: p.name })
+        }</div>`
+        : "";
+      return `<section class="wiki-section${p.suggested ? " wiki-section-suggested" : ""}"><div class="wiki-sec-head"><span class="eyebrow">${esc(p.kind)}</span><span class="num">${distinctCount} ${distinctCount === 1 ? "source" : "sources"}</span>${p.suggested ? `<span class="wiki-badge wiki-badge-suggested">Suggested</span>` : ""}</div><div class="wiki-sec-title-row"><h2><a href="${url(p.id)}">${esc(p.name)}</a>${p.archived ? " (archived)" : ""}</h2>${topicReviewActs}</div>${cards}</section>`;
+    }).join("");
+    const saidKey = c.req.query("said") ?? "";
+    const said = Object.hasOwn(SAID, saidKey) ? SAID[saidKey as Said] : undefined;
+    const statusNotice = said
+      ? said.ok
+        ? `<p class="said wiki-status" role="status">${esc(said.text)}</p>`
+        : `<p class="err wiki-status" role="alert">${esc(said.text)}</p>`
+      : "";
+    const summaryParts: string[] = [];
+    if (suggestedTopicsCount > 0) summaryParts.push(`${suggestedTopicsCount} ${suggestedTopicsCount === 1 ? "suggested topic" : "suggested topics"}`);
+    if (suggestedLinksCount > 0) summaryParts.push(`${suggestedLinksCount} ${suggestedLinksCount === 1 ? "suggested link" : "suggested links"}`);
+    const reviewBar = totalSuggested > 0
+      ? `<div class="wiki-review-bar" role="region" aria-label="Suggestions waiting for review">` +
+        `<p class="wiki-review-summary"><span>${esc(`${summaryParts.join(" and ")} waiting for review.`)}</span></p>` +
+        `<nav class="seg wiki-show" aria-label="Filter by review status">${(["all", "approved", "suggested"] as const).map(mode => {
+          const label = mode === "all" ? "All" : mode === "approved" ? "Approved" : `Suggested <span class="num">${totalSuggested}</span>`;
+          return `<a href="${url(subject ?? "", 0, includeArchives, view, "", mode)}"${show === mode ? ' aria-current="page"' : ""}>${label}</a>`;
+        }).join("")}</nav></div>`
+      : "";
+    const activeFilter = subject
+      ? `<p class="wiki-filter-bar"><span>Filtered by <b>${esc(subject)}</b></span> <a class="quiet-link" href="${url("", 0, includeArchives, view, "", show)}">Clear filter</a></p>`
+      : "";
+    const emptyState = subject
+      ? `<p class="wiki-empty">No ${show === "suggested" ? "suggested " : show === "approved" ? "approved " : ""}linked references match “${esc(subject)}”. <a class="quiet-link" href="${url("", 0, includeArchives, view, "", "all")}">Show all subjects</a></p>`
+      : show === "suggested"
+        ? `<p class="wiki-empty">No suggestions waiting for review. <a class="quiet-link" href="${url("", 0, includeArchives, view, "", "all")}">Show all references</a></p>`
+        : show === "approved"
+          ? `<p class="wiki-empty">No approved references yet.${totalSuggested > 0 ? ` <a class="quiet-link" href="${url("", 0, includeArchives, view, "", "suggested")}">Review suggestions</a>` : ""}</p>`
+          : `<p class="wiki-empty">No linked references here yet.</p>`;
+    const pager = offset > 0 || next
+      ? `<nav class="wiki-pager" aria-label="More references">${
+        offset > 0 ? `<a class="kit-button" data-style="secondary" data-size="compact" href="${url(subject, Math.max(0, offset - 20))}">Previous references</a>` : ""
+      }${
+        next ? `<a class="kit-button" data-style="secondary" data-size="compact" href="${url(subject, next)}">More references</a>` : ""
+      }</nav>`
+      : "";
+    const focusCarry = focus && chartResult.selectedId === focus ? focus : "";
+    return html(c, layout("Wiki", `<main class="report wiki${view !== "feed" && chartResult.html ? " wiki-wide" : ""}"><nav class="wiki-crumbs" aria-label="Wiki navigation"><a href="${at("/")}">Tabor shelf</a><span aria-hidden="true">·</span><a href="${url("", 0, includeArchives, view, "", "all")}">All subjects</a><span aria-hidden="true">·</span><a href="${url("", 0, !includeArchives, view, "", show)}">${includeArchives ? "Hide archived projects" : "Show archived projects"}</a></nav>` +
+      `<div class="wiki-head"><h1>Wiki</h1><nav class="seg wiki-views" aria-label="View references">${["feed", "map", "time"].map(mode =>
+        `<a href="${url(subject, offset, includeArchives, mode, mode === "feed" ? "" : focusCarry, show)}"${view === mode ? ' aria-current="page"' : ""}>${mode[0]!.toUpperCase() + mode.slice(1)}</a>`).join("")}</nav></div>` +
+      `${statusNotice}${reviewBar}` +
+      `<form class="wiki-search" method="get"><input type="hidden" name="view" value="${view}"><input type="hidden" name="archive" value="${includeArchives ? "1" : "0"}">${show !== "all" ? `<input type="hidden" name="show" value="${show}">` : ""}<label class="sr" for="wiki-subject">Find a subject or alias</label><div class="search"><input id="wiki-subject" type="search" name="subject" maxlength="100" value="${esc(subject ?? "")}" placeholder="Find a subject or alias"></div><button type="submit" class="kit-button" data-style="secondary" data-size="compact">Find</button></form>` +
+      `${activeFilter}${chartResult.html}${sections || emptyState}${pager}</main>`, { base, bodyClass: "page-report" }));
   });
   app.get(at("/m/:id"), (c) => {
     const session = sessionOf(c);
@@ -582,8 +721,9 @@ export function createPage(deps: PageDeps): Page {
       let shown: View = view;
       let main: Main;
       const homeMain = (): Main => ({ kind: "home", data: {
+        suggestions: lib.suggestions(rail, common.now),
         newCovers: lib.covers("suggested"), keptCovers: lib.covers("kept"), lately: lib.trail(7, now(), "", 5),
-        firstRun: Number(shelf.db.prepare("SELECT count(*) n FROM items").get()!.n) === 0 ? (() => {
+        firstRun: !shelf.db.prepare("SELECT 1 FROM items UNION ALL SELECT 1 FROM pages LIMIT 1").get() ? (() => {
           const file = deps.setup?.agentKeyFile ?? join(home(), "agent.key");
           return { command: existsSync(file) ? connectLine(deps.setup?.publicUrl ?? new URL(c.req.url).origin + base, file) : undefined,
             storage: deps.setup?.storage ?? "Your shelf is ready for notes, links and media." };
@@ -765,6 +905,44 @@ export function createPage(deps: PageDeps): Page {
       log({ kind: "shelf_page", op: "page-reference", key: g.s.actor.keyName, ok: false, reason: err instanceof ShelfError ? err.code : "internal" });
       if (!g.json && err instanceof ShelfError) return c.redirect(here("reference-failed"), 303);
       return shelfError(c, err);
+    }
+  });
+
+  // ---------------------------------------------------------------- wiki suggestion review (APP-227)
+
+  app.post(at("/wiki/review"), pageLimit, async (c) => {
+    const g = await guardWrite(c);
+    if (g instanceof Response) return g;
+    if (g.s.actor.handle !== shelf.ownerHandle || !g.s.actor.scopes.includes("shelf:owner")) {
+      return c.json(errBody("forbidden", "only the owner can review wiki suggestions"), 403);
+    }
+    const { action, id } = g.fields;
+    if (action !== "accept" && action !== "approve" && action !== "dismiss") {
+      return c.json(errBody("invalid", "action: accept, approve or dismiss"), 400);
+    }
+    const targetBack = safeWikiBack(g.fields.back, base);
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      return g.json ? c.json(errBody("invalid", "id: a suggestion id"), 400)
+        : c.redirect(backWith(targetBack, base, "wiki-stale"), 303);
+    }
+    try {
+      if (!reviewWikiSuggestion(shelf, g.s.actor, action, id)) {
+        log({ kind: "shelf_page", op: `wiki-${action}`, key: g.s.actor.keyName, ok: false, reason: "stale" });
+        return g.json ? c.json(errBody("conflict", SAID["wiki-stale"].text), 409)
+          : c.redirect(backWith(targetBack, base, "wiki-stale"), 303);
+      }
+      log({ kind: "shelf_page", op: `wiki-${action}`, key: g.s.actor.keyName, ok: true });
+      const said: Said = action === "dismiss" ? "wiki-dismissed" : "wiki-approved";
+      return g.json ? c.json({ ok: true, action, id, status: SAID[said].text })
+        : c.redirect(backWith(targetBack, base, said), 303);
+    } catch (err) {
+      log({ kind: "shelf_page", op: `wiki-${action}`, key: g.s.actor.keyName, ok: false, reason: err instanceof ShelfError ? err.code : "internal" });
+      if (err instanceof ShelfError && (err.code === "invalid" || err.code === "conflict" || err.code === "not-found")) {
+        return g.json ? c.json(errBody("conflict", SAID["wiki-stale"].text), 409)
+          : c.redirect(backWith(targetBack, base, "wiki-stale"), 303);
+      }
+      if (!g.json) return c.redirect(backWith(targetBack, base, "wiki-failed"), 303);
+      return c.json(errBody("internal", SAID["wiki-failed"].text), 500);
     }
   });
 

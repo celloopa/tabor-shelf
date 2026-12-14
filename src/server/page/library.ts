@@ -3,6 +3,8 @@
 // citations.ts, which reads an item's uses only after the store has shown the item to that actor. Nothing here writes.
 import type { ItemLife, ShelfBoard, ShelfBoardProposal, ShelfItem } from "../../generated/types.ts";
 import { ShelfError, type Actor, type Filters, type Shelf } from "../../store/index.ts";
+import { discovery } from "./discover.ts";
+import { Wiki } from "../wiki.ts";
 import { itemLives, itemUses, listUses, type UseRow } from "../citations.ts";
 import type { Handoff } from "./agents.ts";
 
@@ -70,6 +72,7 @@ export interface TrailEvent {
 }
 
 export interface WallData {
+  subjects?: ReturnType<Wiki["entries"]>;
   passages?: Map<string, string>;
   items: ShelfItem[];
   total: number;
@@ -216,6 +219,10 @@ export class Library {
     return this.usesCache;
   }
 
+  suggestions(rail: Rail, now: number) {
+    return discovery(this.shelf.ownerHandle, new Wiki(this.shelf).highlights(this.actor), rail.boards, this.uses(), now);
+  }
+
   rail(): Rail {
     const counts = this.shelf.stateCounts({ actor: this.actor });
     const boards = this.shelf.boardSummaries({ actor: this.actor, sampleLimit: SUMMARY_ITEMS, coverLimit: 3 });
@@ -299,7 +306,9 @@ export class Library {
         if (!(err instanceof ShelfError) || err.code === "forbidden") throw err;
       }
     }
-    return { items, total, lives, counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts, passages };
+    const subjects = view.q && !view.state && !view.topic && !view.saver && !view.type && !view.source
+      ? new Wiki(this.shelf).entries(this.actor, view.q) : [];
+    return { items, total, lives, counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts, passages, subjects };
   }
 
   project(key: string, boards: BoardSummary[]): ProjectData {

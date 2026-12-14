@@ -91,6 +91,18 @@ for (const [file, mime] of [['image.png','image/png'], ['clip.mp4','video/mp4']]
   console.log(`Read back ${file}: full bytes, Range, MIME, no-store and anonymous denial passed`);
 }
 JS
+# A separate agent session must find a real save after the install. Keep all identifiers local.
+TABOR_SHELF_KEY_FILE="$TABOR_HOME/agent.key" node bin/shelf.ts search 'Synthetic cold-run media readback' --mode word --json > "$COLD/agent-search.json"
+node --input-type=module - "$COLD" <<'JS'
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const dir = process.argv[2];
+const item = readFileSync(dir + "/item-id", "utf8");
+const results = JSON.parse(readFileSync(dir + "/agent-search.json", "utf8"));
+assert.ok(results.hits.some(h => h.item.id === item), "An agent could not recover the owner's save");
+JS
+node bin/agent-settings.ts check contracts/shelf/fixtures/good/agent-settings__local.json
+node --test test/linked-ideas.test.ts
 ELAPSED=$(( $(date +%s) - START ))
 [ "$ELAPSED" -le 600 ] || { echo "cold-run: took $ELAPSED seconds (limit 600)"; exit 1; }
 printf 'Cold run passed in %s seconds; fresh home and pnpm store. Artifacts: %s\n' "$ELAPSED" "$COLD"

@@ -1,3 +1,4 @@
+import { indexTitleError } from "../store/index-title.ts";
 import { practiceLines } from "../store/practice.ts";
 import { matching as matchingBracket, closingParen } from "./page/markdown.ts";
 // Articles (APP-127): a readable article written over one original (a shared kept idea note, a research page or a
@@ -20,7 +21,7 @@ type Context = { work: string; finding?: number; version?: number };
 /** An addition as read. finding and version are as written. currentIndex is present only on an addition to a research
  *  finding: the finding's index on the page now when exactly one current finding has the same claim, evidence and
  *  source, or null when that finding changed, is gone or now appears twice. A note with no finding is about the whole page. */
-export type ArticleAddition = Partial<Context> & { by: string; at: string; text: string; currentIndex?: number | null };
+export type ArticleAddition = Partial<Context> & { id?: string; by: string; at: string; text: string; currentIndex?: number | null };
 export type ArticleView = {
   title: string; summary: string; markdown: string; updatedAt: string; changes: string;
   contributors: string[]; additions: ArticleAddition[];
@@ -105,7 +106,7 @@ function loadSources(shelf: Shelf, ids: readonly string[]): Map<string, ArticleS
   const found = [...kindOf.keys()];
   if (found.length) {
     const at = new Map(pages.map((r) => [r.id as string, positions(r.type === "research" ? r.doc : null)]));
-    for (const c of db.prepare(`SELECT source_kind, source_id, by, at, text, work, finding, version, finding_key FROM article_contributions WHERE source_id IN (${inList(found.length)})
+    for (const c of db.prepare(`SELECT id, source_kind, source_id, by, at, text, work, finding, version, finding_key FROM article_contributions WHERE source_id IN (${inList(found.length)})
         ORDER BY at, id`).all(...found) as Row[]) {
       if (kindOf.get(c.source_id as string) === c.source_kind) add(c.source_id as string, addition(c, at.get(c.source_id as string)));
     }
@@ -378,7 +379,7 @@ export function saveArticle(shelf: Shelf, actor: Actor, id: string, revision: st
         return { id, changed: false };
       }
       if (!access.owner) {
-        const issue = proseVoice(d.title, d.markdown, d.summary, d.changes);
+        const issue = indexTitleError(d.title) ?? proseVoice(d.title, d.markdown, d.summary, d.changes);
         if (issue) throw new ShelfError("invalid", issue);
       }
       shelf.db.prepare(`INSERT INTO article_editions (source_kind, source_id, revision, title, summary, markdown, changes, by, key_name, at)
@@ -417,13 +418,13 @@ export function articleQueue(shelf: Shelf, actor: Actor, args: { after?: string 
 /** Work-specific annotations are immediately readable, even before the next edition.
  * The original must be visible to a full reader. Page-only and summary keys never get these. An addition to a finding
  * carries currentIndex (see ArticleAddition), so a reader never takes it for a note on whatever finding now has its index. */
-export function workNotes(shelf: Shelf, actor: Actor, id: string): (ArticleAddition & { work: string })[] {
+export function workNotes(shelf: Shelf, actor: Actor, id: string) {
   if (shelf.accessLevel(actor) === "none") return [];
   const row = shelf.db.prepare(`SELECT 'item' AS k, NULL AS doc FROM items WHERE id=? AND state='kept' AND visibility='shared'
     UNION ALL SELECT 'page' AS k, CASE WHEN type='research' THEN doc END AS doc FROM pages WHERE id=? AND type IN ('research','report')`).get(id, id);
   if (!row) return [];
   const at = positions(row.doc);
-  return shelf.db.prepare(`SELECT by, at, text, work, finding, version, finding_key FROM article_contributions
+  return shelf.db.prepare(`SELECT id, by, at, text, work, finding, version, finding_key FROM article_contributions
     WHERE source_id=? AND source_kind=? ORDER BY at, id`).all(id, row.k as string).map((c) => addition(c, at));
 }
 
@@ -434,7 +435,7 @@ function sharedLink(shelf: Shelf, id: string) {
 
 function addition(c: Row, at?: Map<string, number | null>): ArticleAddition & { work: string } {
   const key = c.finding_key == null ? null : String(c.finding_key);
-  return { by: String(c.by), at: String(c.at), text: String(c.text), work: String(c.work),
+  return { id: String(c.id), by: String(c.by), at: String(c.at), text: String(c.text), work: String(c.work),
     ...(c.finding != null ? { finding: Number(c.finding), version: Number(c.version) } : {}),
     ...(key !== null ? { currentIndex: at?.get(key) ?? null } : {}) };
 }

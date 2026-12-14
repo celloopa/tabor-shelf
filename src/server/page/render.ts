@@ -7,7 +7,7 @@ import type { ArticleView } from "../articles.ts";
 import { ago, esc, safeHref, hostOf } from "./html.ts";
 import { renderMarkdown } from "./markdown.ts";
 
-const ASSET_V = "17";
+const ASSET_V = "21";
 
 export type ButtonStyle = "primary" | "secondary" | "quiet";
 
@@ -261,6 +261,6 @@ function findingRef(a: ArticleNote, links: boolean): string {
 
 export function additionsHtml(notes: readonly ArticleNote[], owner: string, opts: { findingLinks?: boolean | undefined } = {}): string {
   return notes.length
-    ? `<section class="article-additions" aria-label="Additions"><h3>Additions</h3><ol class="additions-list">${notes.map((a) => `<li><p class="addition-meta"><strong>${esc(a.by === owner ? "You" : a.by)}</strong>${a.work ? ` · ${workLink(a.work)}` : ""}${findingRef(a, !!opts.findingLinks)}${a.at ? ` · <time datetime="${esc(a.at)}">${esc(a.at.slice(0, 10))}</time>` : ""}</p><p class="addition-text">${esc(a.text)}</p></li>`).join("")}</ol></section>`
+    ? `<section class="article-additions" aria-label="Additions"><h3>Additions</h3><ol class="additions-list">${notes.map((a) => `<li${a.id ? ` id="note-${esc(a.id)}"` : ""}><p class="addition-meta"><strong>${esc(a.by === owner ? "You" : a.by)}</strong>${a.work ? ` · ${workLink(a.work)}` : ""}${findingRef(a, !!opts.findingLinks)}${a.at ? ` · <time datetime="${esc(a.at)}">${esc(a.at.slice(0, 10))}</time>` : ""}</p><p class="addition-text">${esc(a.text)}</p></li>`).join("")}</ol></section>`
     : "";
 }

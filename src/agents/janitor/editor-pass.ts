@@ -128,6 +128,7 @@ export interface EditStats {
 
 export interface EditPassOptions {
   call: CallTool;
+  preferences?: import("../../generated/types.ts").AgentSettings["editor"];
   generate: Editor;
   statePath: string;
   dryRun: boolean;
@@ -207,13 +208,13 @@ export async function editPass(o: EditPassOptions): Promise<EditStats> {
         }
         let draft;
         try {
-          draft = await edit(src, o.generate);
+          draft = await edit(src, o.generate, o.preferences);
           if (draft) {
             const issue = proseVoice(draft.title, draft.markdown, draft.summary, draft.changes);
             if (issue && stats.generated < o.maxGenerations) {
               stats.generated++;
               draft = await edit(src, input => o.generate({ ...input,
-                prompt: `A previous draft failed this check. ${issue} Rewrite from the original below.\n${input.prompt}` }));
+                prompt: `A previous draft failed this check. ${issue} Rewrite from the original below.\n${input.prompt}` }), o.preferences);
             }
             if (issue && (!draft || proseVoice(draft.title, draft.markdown, draft.summary, draft.changes))) {
               fail(src.id, src.revision);

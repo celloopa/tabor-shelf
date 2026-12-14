@@ -110,7 +110,7 @@ test("trail minis and stack covers show no raw Markdown and print a link's path 
   const c = ctx(undefined, boards);
   const events: TrailEvent[] = [{ kind: "save", at: "2026-12-12T18:00:00Z", by: "researcher", items: [md, hash, url] }];
   const trail = libraryPage(c, { kind: "trail", only: "", days: 7 }, { kind: "trail", only: "", days: 7, data: events }, null);
-  const home = libraryPage(c, { kind: "home" }, { kind: "home", data: { newCovers: [url], keptCovers: [md], lately: events, digestFailures: [], changes: null } }, null);
+  const home = libraryPage(c, { kind: "home" }, { kind: "home", data: { suggestions: [], newCovers: [url], keptCovers: [md], lately: events, digestFailures: [], changes: null } }, null);
   for (const html of [trail, home]) {
     for (const q of tileQ(html)) assert.doesNotMatch(q, /^#|^\s*$/, q);
     assert.doesNotMatch(html, /<span class="q"># /);

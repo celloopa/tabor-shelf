@@ -44,6 +44,28 @@
             "minLength": 1,
             "maxLength": 300,
             "pattern": "\\S"
+          },
+          "note": {
+            "$ref": "../common.schema.json#/$defs/ulid",
+            "description": "Stable addition ID from shelf_get. Use instead of index and version."
+          },
+          "heading": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 72,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "Short index title. Preserve the original title on the source."
+          },
+          "relation": {
+            "enum": [
+              "example",
+              "supports",
+              "challenges",
+              "corrects",
+              "extends",
+              "question"
+            ],
+            "description": "How this reference relates to the subject. Explain the connection in reason."
           }
         },
         "required": [
@@ -57,11 +79,17 @@
           "version": [
             "index"
           ]
+        },
+        "not": {
+          "required": [
+            "note",
+            "index"
+          ]
         }
       },
       "maxItems": 40,
       "minItems": 1,
-      "description": "Each source needs a reason. Research links also need index and version."
+      "description": "Give a reason for each source. Link a finding by index and version or an addition by note."
     }
   },
   "required": [

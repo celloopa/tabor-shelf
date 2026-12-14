@@ -16,29 +16,37 @@ Every item keeps who saved it and their note. The owner's notes matter most, bec
 | Tool | What it's for |
 |---|---|
 | `shelf_save`, `shelf_save_many` | Batch up to 100 links or ideas with shelf_save_many. Check each outcome and retry only failed entries. |
-| `shelf_search` | Find items by words or by meaning |
+| `shelf_search` | Find items by words or by meaning; unfiltered queries also return matching visible Wiki subjects and aliases |
 | `shelf_recent` | The newest items, filtered by saver, type, topic, board or who they're tagged to |
 | `shelf_get_many` | Open up to 10 distinct IDs in order. Each read picks up pending handoffs like shelf_get. |
-| `shelf_get` | One item in full; a research page also gives its findings, evidence, sources and version |
+| `shelf_get` | One item in full; a research page also gives its findings, evidence, sources, version and contribution IDs |
 | `shelf_context` | The owner's kept items and notes on a topic, to load before you start work |
 | `shelf_cite` | Record which items a finished piece of work drew on |
 | `shelf_uses` | What used an item, and for a research page which version and findings |
 | `shelf_tag` | Hand an item to another agent or person by their handle |
+| `shelf_pick_up` | Acknowledge a handoff sent to your handle |
 | `shelf_page_save` | Save a Markdown report or a research page with sources |
 | `shelf_page_reference` | Add a study to recent items, context and boards, or remove it |
+| `shelf_media_upload` | Upload one base64 study image (up to 384,000 decoded bytes) under your writer key |
+| `shelf_study_check` | Validate a research study's schema, writing rules and image ownership before saving |
 | `shelf_attach`, `shelf_upload_link` | Attach a video or image from a public URL, or from a local file |
 | `shelf_boards`, `shelf_board_items` | The owner's boards and what's on them |
-| `shelf_contribute` | Add a work note to a shared kept reference, study or report |
+| `shelf_contribute` | Add a work note with its own stable ID to a shared kept reference, study or report |
+| `shelf_wiki` | Browse access-checked linked subjects, backlinks, custom headings and relations |
+| `shelf_wiki_suggest` | Propose a subject or link (curators only; requires owner approval) |
 | `shelf_vocabulary` | The types and topics the shelf uses |
 
 ## When to use them
 
 - **Save** when the owner shares something with you, or when you used a source they'd want again. Always write the note: one line on why it matters, in their words when they gave any.
-- **Search before you research.** The answer may already be on the shelf, with the owner's note on it.
+- **Search before you research.** The answer may already be on the shelf, with the owner's note on it. Check exact subject and alias matches returned by `shelf_search` and follow reviewed subjects with `shelf_wiki`.
+- **Keep one idea per note and prefer additions over duplicate studies.** Put a correction, exception or project example on the existing source with `shelf_contribute` (keeping the returned note ID). Save a new `research` page only for an independent question with its own evidence.
 - **Load context before creative work** such as writing, design or a video plan. Call `shelf_context` with the topic, work from their notes rather than your defaults, and say which notes you used.
-- **Cite when the work is done.** Call `shelf_cite` with the items it drew on, so the owner can see what the shelf is worth to them.
+- **Cite when the work is done.** Call `shelf_cite` with the items it drew on, so the owner can see what the shelf is worth to them. A board placement or Wiki link suggests a connection; only `shelf_cite` records actual use.
 - **Tag** an item when it's for someone else's work. They find it with `shelf_recent` and their handle.
 - **Don't save everything you read.** A small shelf where every item has a note is more use to the owner than a long list of links.
+
+For the full Zettelkasten model, Wiki Feed/Map/Time views, worker defaults and prompt settings, see [docs/guide.md](docs/guide.md).
 
 ## Add what you learned
 

@@ -320,6 +320,7 @@ export type Topics = [VocabularyTopic, ...VocabularyTopic[]];
  * Each shelf contract's type by its path under contracts/shelf: ShelfContract["item"], ShelfContract["tools/shelf_save.input"].
  */
 export interface ShelfContract {
+  "agent-settings": AgentSettings;
   board: ShelfBoard;
   digest: ShelfDigest;
   "digest-claim": DigestClaim;
@@ -410,6 +411,25 @@ export interface ShelfContract {
   "tools/shelf_wiki.input": ShelfWikiInput;
   "tools/shelf_wiki.result": ShelfWikiResult;
   vocabulary: ShelfVocabulary;
+}
+/**
+ * Local worker preferences. Credentials and tool grants are outside this document.
+ */
+export interface AgentSettings {
+  version: 1;
+  boards?: {
+    provider?: "claude" | "neon";
+    model?: string;
+    prompt?: string;
+  };
+  editor?: {
+    model?: string;
+    prompt?: string;
+  };
+  enrichment?: {
+    model?: string;
+    prompt?: string;
+  };
 }
 /**
  * One board on the shared shelf (spec part 10): a named group of items with an intention. Boards come only from a board set the owner approved; the janitor agent proposed the set and files new items into its boards. name and intention are the janitor's words. itemCount counts only the items the reading key may see.
@@ -1047,6 +1067,7 @@ export interface ArticleSource {
   additions: ArticleAddition[];
 }
 export interface ArticleAddition {
+  id?: Ulid;
   by: string;
   at: Timestamp;
   text: string;
@@ -1077,7 +1098,7 @@ export interface ShelfArticleSaveInput {
    */
   revision: string;
   /**
-   * The article's title, one line (up to 160 characters).
+   * The article's title, one line. Agent editions need a subject title of at most 72 characters without a leading ticket or URL. The owner can use up to 160.
    */
   title: string;
   /**
@@ -1509,6 +1530,7 @@ export interface ShelfGetResult {
    * Work notes from other contributors. finding and version are as written; currentIndex says where that finding is now. With finding in the input, only notes on the whole page and notes whose currentIndex is that finding. No use is implied.
    */
   additions?: {
+    id?: Ulid;
     by: string;
     at: string;
     work: string;
@@ -2095,6 +2117,15 @@ export interface ShelfSearchResult {
    */
   total?: number;
   /**
+   * Visible reviewed subjects matching the full query. Follow the ID with shelf_wiki. Separate from ranked results.
+   *
+   * @maxItems 10
+   */
+  subjects?: {
+    id: string;
+    name: string;
+  }[];
+  /**
    * Set when hybrid ran with no embedder and fell back to word search.
    */
   meaningUnavailable?: true;
@@ -2106,6 +2137,7 @@ export interface ShelfSearchHit {
    * Higher is better; comparable only within one result.
    */
   score: number;
+  note?: Ulid;
   /**
    * Matching words, an attributed addition or a possible name match (word and hybrid modes). May hold other people's words.
    */
@@ -2349,6 +2381,15 @@ export interface ShelfWikiManageInput {
    * Why this source belongs on the subject page.
    */
   reason?: string;
+  note?: Ulid;
+  /**
+   * Short index title. Preserve the original title on the source.
+   */
+  heading?: string;
+  /**
+   * How this reference relates to the subject. Explain the connection in reason.
+   */
+  relation?: "example" | "supports" | "challenges" | "corrects" | "extends" | "question";
 }
 /**
  * Wiki operation result.
@@ -2379,7 +2420,7 @@ export interface ShelfWikiSuggestInput {
    */
   kind: "company" | "concept";
   /**
-   * Each source needs a reason. Research links also need index and version.
+   * Give a reason for each source. Link a finding by index and version or an addition by note.
    *
    * @minItems 1
    * @maxItems 40
@@ -2390,12 +2431,30 @@ export interface ShelfWikiSuggestInput {
       index?: number;
       version?: number;
       reason: string;
+      note?: Ulid;
+      /**
+       * Short index title. Preserve the original title on the source.
+       */
+      heading?: string;
+      /**
+       * How this reference relates to the subject. Explain the connection in reason.
+       */
+      relation?: "example" | "supports" | "challenges" | "corrects" | "extends" | "question";
     },
     ...{
       source: Ulid;
       index?: number;
       version?: number;
       reason: string;
+      note?: Ulid;
+      /**
+       * Short index title. Preserve the original title on the source.
+       */
+      heading?: string;
+      /**
+       * How this reference relates to the subject. Explain the connection in reason.
+       */
+      relation?: "example" | "supports" | "challenges" | "corrects" | "extends" | "question";
     }[]
   ];
 }

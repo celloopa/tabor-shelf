@@ -501,6 +501,7 @@ function bar(c: Ctx, view: View): string {
 // ---------------------------------------------------------------- home: boards as stacks
 
 interface HomeData {
+  suggestions: ReturnType<import("./library.ts").Library["suggestions"]>;
   newCovers: ShelfItem[];
   keptCovers: ShelfItem[];
   lately: TrailEvent[];
@@ -535,6 +536,25 @@ function changeSentence(changes: SetChange[]): string {
   return `${cap(words.join(more ? ", " : " and "))}${more ? `, and ${more} more` : ""}.`;
 }
 
+function explore(c: Ctx, picks: HomeData["suggestions"]): string {
+  if (!picks.length) return "";
+  const entries = picks.map(({ item, topic, subject, board, why, detail, heading, fragment }) => {
+    const source = item.kind === "page" ? c.base + "/p/" + item.id + fragment : link(c.base, { item: item.id });
+    const destination = subject ? c.base + "/wiki?subject=" + encodeURIComponent(subject) : link(c.base, { board });
+    const description = detail || item.savers.find(s => s.by === c.owner)?.note || item.description || item.body;
+    const title = heading || item.title || item.text || hostOf(item.url);
+    return `<article class="discover-entry"><div><a class="discover-topic" href="${esc(destination)}">${esc(topic)}</a>
+      <a class="discover-source" data-truncates="the source page" href="${esc(source)}">${esc(excerpt(title, 96))}</a>
+      ${description ? `<p data-truncates="the source page">${esc(excerpt(description, 160))}</p>` : ""}
+      <details><summary>${CHEV} Why this?</summary><p>${esc(why)}</p></details></div>
+      ${imageOf(item, c) || videoOf(item, c)?.preview?.poster ? `<div class="discover-image pic" data-media="picture">${thumb(c, item, "mini")}<span class="pic-msg" aria-hidden="true">Loading picture</span></div>` : ""}</article>`;
+  }).join("");
+  return `<section class="discover" aria-labelledby="discover-title"><div class="discover-head">
+    <h1 id="discover-title">Explore your shelf</h1>
+    ${picks.some(p => p.subject) ? `<nav aria-label="Wiki views"><span>Wiki</span>${["Feed", "Map", "Time"].map(v =>
+      `<a href="${esc(c.base)}/wiki?view=${v.toLowerCase()}">${v}</a>`).join("")}</nav>` : ""}</div>${entries}</section>`;
+}
+
 function home(c: Ctx, h: HomeData): string {
   const r = c.rail;
   const p = r.proposal;
@@ -550,7 +570,8 @@ function home(c: Ctx, h: HomeData): string {
 ${h.digestFailures.length ? `<details class="digest-note"><summary>${CHEV}<span>${h.digestFailures.length === 1 ? "1 video couldn't be read" : `${h.digestFailures.length} videos couldn't be read`}</span></summary><p>The shelf tried three times. They're still saved; only the summary of what's said in them is missing.</p><ul>${h.digestFailures.map((j) => `<li>${esc(j.label)}</li>`).join("")}</ul></details>` : ""}
 ${banner}
 ${intakeBanner(c, h.intake ?? [])}
-<div class="head"><div class="titled"><h1>Boards</h1>${r.counts.suggested ? `<span class="newn">${r.counts.suggested} new</span>` : ""}</div></div>
+${explore(c, h.suggestions)}
+<div class="head"><div class="titled">${h.suggestions.length ? "<h2>Boards</h2>" : "<h1>Boards</h1>"}${r.counts.suggested ? `<span class="newn">${r.counts.suggested} new</span>` : ""}</div></div>
 ${r.boards.length ? "" : `<p class="empty">No boards yet. When the janitor proposes a set, it shows here for your one approval.</p>`}
 <div class="stacks">${stacks}</div>`;
 }
@@ -648,7 +669,8 @@ ${button("secondary", "Filter")}${filtering ? `<a class="quiet-link" href="${esc
 </form></details>
 </div>
 ${d.meaningUnavailable ? `<p class="meta">Matching words only right now.</p>` : ""}
-${shown ? wall(c, d.items, d.lives, item => d.passages?.get(item.id)) : `<p class="empty">${empty}</p>`}
+${d.subjects?.length ? `<nav aria-label="Matching subjects">${d.subjects.map(s => `<a class="quiet-link" href="${esc(c.base)}/wiki?subject=${encodeURIComponent(s.id)}">Explore ${esc(s.name)}</a>`).join(" · ")}</nav>` : ""}
+${shown ? wall(c, d.items, d.lives, item => d.passages?.get(item.id)) : d.subjects?.length ? "" : `<p class="empty">${empty}</p>`}
 <p class="next" id="next" hidden><a href="${esc(c.back)}">Load the next batch</a></p>`;
 }
 

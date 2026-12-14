@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tabor Content"
+  short_description: "Check local cross-platform offer history and verified shared shelf sources before drafting"
+  default_prompt: "Use $tabor-content to check recent local offers, inspect verified shared shelf evidence, and record offer outcomes without manual recap files."

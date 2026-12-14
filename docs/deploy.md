@@ -53,6 +53,9 @@ agent (claude.ai, ChatGPT, Gemini's app), route the first one, at least, to the 
 | `TABOR_DENY_HOSTS` | Hosts you do not want the shelf to save |
 | `TABOR_CORS_ORIGINS` | Explicit browser origins if needed; the extension uses granted host permissions |
 | `TABOR_KIT_URL`, `TABOR_KIT_KEY_FILE`, `TABOR_KIT_TAG_TICKET`, `TABOR_MENTION_HANDLES` | Optional compatible ticket-service mention integration; leave unset without that service |
+| `TABOR_SEARCH_ALIASES` | Optional JSON object mapping exact names to arrays of 1 to 40 Shelf ULIDs |
+| `TABOR_WORKER_ROLES`, `TABOR_WORKER_POLICY` | Optional JSON map binding key names to built-in worker roles (narrows grants only) and optional policy file path |
+| `TABOR_AGENT_SETTINGS_FILE` | Absolute path to a checked local JSON file overriding worker models or prompt guidance for `boards`, `editor` or `enrichment` |
 
 ## Keys and enrichment
 
@@ -75,6 +78,8 @@ The endpoint receives only the existing capped, untrusted-item prompt and has no
 worker. Leave `TABOR_ENRICH_INPROCESS` unset on the server unless you deliberately want in-process enrichment.
 Set `TABOR_MENTION_HANDLES` to your comma-separated service handles; the default list is empty. Without
 `TABOR_KIT_URL` the mention sender stays off.
+
+For optional board filing, Linux Neon article editing, model-free Wiki indexing, `pnpm agent-settings` overrides and how to disable automation completely, see [How Tabor works](guide.md#internal-agents-background-jobs-and-routing).
 
 ## Back up, restore and roll back
 

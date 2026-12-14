@@ -130,9 +130,11 @@ The CLI prints a file ID. `/f/<file-id>` streams from local disk with Range supp
 session or a key allowed to see the item. Private files are never public links. The same 500 MB per-file,
 20 GB total and 50 attempts per key/day caps apply to disk and bucket storage. Disk space is checked too.
 
-## Optional descriptions and topics
+## Optional descriptions, topics and worker settings
 
 New saves are immediately searchable by words. An enrichment worker adds metadata, types and topics. In the public copy descriptions are off unless you
 configure `TABOR_DESCRIBE_URL`, `TABOR_DESCRIBE_MODEL` and `TABOR_DESCRIBE_KEY_FILE` for your provider.
 Run `pnpm enrich` beside the server with the same `TABOR_DB`, or set `TABOR_ENRICH_INPROCESS=1`.
-The shelf works without enrichment. See [deploy.md](deploy.md#keys-and-enrichment).
+The shelf works without enrichment.
+
+To inspect default worker prompts or create local model and prompt overrides for `boards`, `editor` or `enrichment`, run `pnpm agent-settings open ./tabor-agent-settings.html`, validate downloads with `pnpm agent-settings check ./settings.json`, and point `TABOR_AGENT_SETTINGS_FILE` at the checked file before restarting the worker. See [How Tabor works](guide.md) and [deploy.md](deploy.md#keys-and-enrichment).

@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { positions } from "./findings.ts";
 
 type Scope = { sql: string; params: SQLInputValue[]; join?: string };
-export type Match = { seq: number; score: number; snippet: string; allTerms?: boolean; evidence?: boolean };
+export type Match = { seq: number; score: number; snippet: string; note?: string; allTerms?: boolean; evidence?: boolean };
 
 export function aliases(raw: string | undefined) {
   const map = new Map<string, string[]>();
@@ -43,7 +43,7 @@ export function additions(db: DatabaseSync, w: Scope, terms: string[], depth: nu
   const pages = alias === "p";
   const allowed = pages ? "c.source_kind='page' AND p.type IN ('research','report')"
     : "c.source_kind='item' AND i.state='kept' AND i.visibility='shared'";
-  const rows = db.prepare(`SELECT ${alias}.seq, c.by, c.at, c.finding_key,
+  const rows = db.prepare(`SELECT ${alias}.seq, c.id, c.by, c.at, c.finding_key,
       ${pages ? "p.version" : "NULL"} AS version, snippet(additions_fts,1,'[',']','…',18) AS passage
     FROM additions_fts f JOIN article_contributions c ON c.id=f.contribution_id
     JOIN ${table} ${alias} ON ${alias}.id=c.source_id ${join}
@@ -64,7 +64,7 @@ export function additions(db: DatabaseSync, w: Scope, terms: string[], depth: nu
       anchor = `, finding ${index} (zero-based), v${row.version}`;
     }
     const snippet = `Addition by ${row.by} on ${row.at}${anchor}: ${row.passage}`.slice(0, 400).replace(/[\uD800-\uDBFF]$/, "");
-    hits.set(seq, { seq, score: 1, snippet, evidence: true, allTerms: terms.length > 1 });
+    hits.set(seq, { seq, score: 1, snippet, note: String(row.id), evidence: true, allTerms: terms.length > 1 });
     if (hits.size === depth) break;
   }
   return [...hits.values()];

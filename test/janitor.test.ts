@@ -12,6 +12,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { main, type Io } from "../bin/janitor.ts";
 import { DEFAULT_MODEL, loadConfig, ShelfKey } from "../src/agents/janitor/config.ts";
 import { checkProposePlan, fileSummary, proposeSummary, type ProposePlan } from "../src/agents/janitor/plan.ts";
+import { guidance } from "../src/agents/settings.ts";
 import { fileTask, proposeTask, RULE_DATA, RULE_DELETE, RULE_NOTES, RULE_PLACE, RULE_SIZE, SYSTEM_PROMPT } from "../src/agents/janitor/prompt.ts";
 import { agentEnv, agentOptions, type QueryFn } from "../src/agents/janitor/run.ts";
 import { digestItem, readKept, unfiled } from "../src/agents/janitor/shelf.ts";
@@ -101,7 +102,7 @@ test("agent options: shelf over http with the key header, no built-ins, no machi
   assert.equal(o.model, "claude-sonnet-5-5");
   assert.equal(o.maxTurns, 30);
   assert.equal(o.persistSession, false);
-  assert.equal(o.systemPrompt, SYSTEM_PROMPT);
+  assert.equal(o.systemPrompt, SYSTEM_PROMPT + "\n" + guidance.boards);
   assert.deepEqual(Object.keys(o.mcpServers!), ["shelf"]);
   const shelf = o.mcpServers!.shelf as { type: string; url: string; headers: Record<string, string> };
   assert.equal(shelf.type, "http");

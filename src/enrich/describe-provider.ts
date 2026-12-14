@@ -35,7 +35,7 @@ export async function configuredDirect(env: Env = process.env, deps: {
       const response = await (deps.fetch ?? fetch)(url, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model: env.TABOR_DESCRIBE_MODEL, messages: [
+        body: JSON.stringify({ model: opts.model, messages: [
           { role: "system", content: opts.system }, { role: "user", content: prompt },
         ], response_format: { type: "json_object" }, max_completion_tokens: 1200, stream: false }),
       });
@@ -58,7 +58,7 @@ export async function configuredDirect(env: Env = process.env, deps: {
       if (typeof text !== "string") throw new Error();
       const count = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : 0;
       return { text, tokens: { input: count(payload.usage?.prompt_tokens), output: count(payload.usage?.completion_tokens) },
-        ms: Math.round(performance.now() - started), model: env.TABOR_DESCRIBE_MODEL! };
+        ms: Math.round(performance.now() - started), model: opts.model };
     } catch {
       // Never retain provider bodies, fetch errors, file paths or authorization values.
       throw new ModelFailure("error", "description provider failed");

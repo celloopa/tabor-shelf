@@ -97,6 +97,7 @@ interface SearchHit {
   score: number;
   /** The matching words in context, from the word index (word and hybrid modes). */
   snippet?: string;
+  note?: string;
   evidence?: boolean;
 }
 interface SearchResult {
@@ -996,7 +997,7 @@ export class Shelf extends KeyStore {
         const item = h.page ? pages.get(h.seq)! : items.get(ids.get(h.seq)!)!;
         const match = (h.page ? pageSnippets : snippets).get(h.seq);
         const snippet = match?.snippet;
-        return { item, score: h.score, ...(snippet ? { snippet } : {}), ...(match?.evidence ? { evidence: true } : {}) };
+        return { item, score: h.score, ...(snippet ? { snippet } : {}), ...(match?.note ? { note: match.note } : {}), ...(match?.evidence ? { evidence: true } : {}) };
       });
       return { mode, hits, total: ranked.length, ...(mode === "hybrid" && !this.embedder ? { meaningUnavailable: true as const } : {}) };
     });
@@ -1358,6 +1359,7 @@ export class Shelf extends KeyStore {
       item: items.get(r.seq)!,
       score: mode === "hybrid" ? 1 / (RRF_K + i + 1) : r.score,
       ...(r.snippet ? { snippet: r.snippet } : {}),
+      ...(r.note ? { note: r.note } : {}),
       ...(r.evidence ? { evidence: true } : {}),
     }));
     return { mode, hits, total: rows.length };

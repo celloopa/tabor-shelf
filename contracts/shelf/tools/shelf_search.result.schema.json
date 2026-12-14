@@ -39,6 +39,7 @@
             "minimum": 0,
             "description": "Higher is better; comparable only within one result."
           },
+          "note": { "$ref": "../common.schema.json#/$defs/ulid", "description": "Stable addition ID for this passage. Read it on the returned parent with shelf_get." },
           "snippet": {
             "type": "string",
             "minLength": 1,
@@ -52,6 +53,17 @@
       "type": "integer",
       "minimum": 0,
       "description": "How many visible items matched, before the limit."
+    },
+    "subjects": {
+      "type": "array",
+      "description": "Visible reviewed subjects matching the full query. Follow the ID with shelf_wiki. Separate from ranked results.",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
+      }
     },
     "meaningUnavailable": {
       "const": true,

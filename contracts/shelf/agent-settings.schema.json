@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/agent-settings.schema.json",
+  "title": "AgentSettings",
+  "description": "Local worker preferences. Credentials and tool grants are outside this document.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 1 },
+    "boards": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "provider": { "enum": ["claude", "neon"] },
+        "model": { "type": "string", "pattern": "^(claude-|gemini-)[a-zA-Z0-9.-]{1,80}$" },
+        "prompt": { "$ref": "#/$defs/prompt" }
+      }
+    },
+    "editor": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "model": { "type": "string", "pattern": "^gemini-[0-9]+(\\.[0-9]+)?-neon(-[a-z0-9]+)*$", "maxLength": 90 },
+        "prompt": { "$ref": "#/$defs/prompt" }
+      }
+    },
+    "enrichment": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "model": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$" },
+        "prompt": { "$ref": "#/$defs/prompt" }
+      }
+    }
+  },
+  "$defs": { "prompt": { "type": "string", "minLength": 1, "maxLength": 3000, "pattern": "\\S" } }
+}
