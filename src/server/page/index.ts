@@ -582,7 +582,7 @@ export function createPage(deps: PageDeps): Page {
       let shown: View = view;
       let main: Main;
       const homeMain = (): Main => ({ kind: "home", data: {
-        newCovers: lib.covers("suggested"), keptCovers: lib.covers("kept"), lately: lib.trail(7, now()).slice(0, 5),
+        newCovers: lib.covers("suggested"), keptCovers: lib.covers("kept"), lately: lib.trail(7, now(), "", 5),
         firstRun: Number(shelf.db.prepare("SELECT count(*) n FROM items").get()!.n) === 0 ? (() => {
           const file = deps.setup?.agentKeyFile ?? join(home(), "agent.key");
           return { command: existsSync(file) ? connectLine(deps.setup?.publicUrl ?? new URL(c.req.url).origin + base, file) : undefined,

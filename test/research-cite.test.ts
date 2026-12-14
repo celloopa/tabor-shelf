@@ -60,6 +60,10 @@ test("shelf_get: a research page answers its findings, evidence, sources, unknow
     assertResult("shelf_get", r.out);
     assert.equal(r.out.item.body, page([A, B]).answer, "item.body is still the answer");
     assert.equal(r.out.research.version, 1);
+    const batch = await h.call("reader", "shelf_get_many", { ids: [id] });
+    assertResult("shelf_get_many", batch.out);
+    assert.deepEqual(batch.out.results, [r.out]);
+    assert.ok(batch.out.thirdParty.fields.includes("research.findings.claim"));
     assert.equal(r.out.research.findingCount, 2);
     assert.deepEqual(r.out.research.findings[0], { index: 0, ...A });
     assert.deepEqual(r.out.research.sources.map((s: any) => s.index), [0, 1]);

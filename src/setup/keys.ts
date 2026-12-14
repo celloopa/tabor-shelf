@@ -1,13 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Shelf } from '../store/store.ts';
-import { home, dbPath } from './config.ts';
+import { KeyStore } from '../store/key-store.ts';
+import { home, dbPath } from './paths.ts';
 
 /** Idempotent private key files; stdout contains paths only. */
 export function initKeys(env: NodeJS.ProcessEnv = process.env): void {
   const dir = home(env);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const shelf = new Shelf({ path: dbPath(env) });
+  const shelf = new KeyStore({ path: dbPath(env) });
   try {
     for (const [name, handle, scopes] of [['owner', shelf.ownerHandle, ['shelf:read', 'shelf:write', 'shelf:owner']], ['agent', 'my-agent', ['shelf:read', 'shelf:write']]] as const) {
       const file = join(dir, `${name}.key`);

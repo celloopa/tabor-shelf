@@ -52,7 +52,7 @@ type Run = (ctx: ToolContext, args: Args) => unknown | Promise<unknown>;
 
 /** Tools whose result carries saved third-party text; their descriptions say so. */
 const CARRIES_THIRD_PARTY: ReadonlySet<ShelfToolName> = new Set([
-  "shelf_save", "shelf_save_many", "shelf_search", "shelf_get", "shelf_recent", "shelf_tag", "shelf_set_visibility", "shelf_context",
+  "shelf_save", "shelf_save_many", "shelf_search", "shelf_get", "shelf_get_many", "shelf_recent", "shelf_tag", "shelf_set_visibility", "shelf_context",
   "shelf_wiki", "shelf_wiki_manage", "shelf_board_items", "shelf_uses", "shelf_keys", "shelf_article_queue",
 ]);
 
@@ -220,9 +220,12 @@ async function context(ctx: ToolContext, a: Args) {
   const focused = a.profile === policy.profile || ctx.shelf.workers.bound(ctx.actor.keyName);
   const limit: number = focused ? Math.min(a.limit ?? policy.start, policy.expandTo) : a.limit ?? 20;
   const base = { ...subjectFilter(ctx, a), state: ["kept"] as const, ...(a.topic ? { topic: a.topic } : {}) };
+  // Only the query embedding is shared across the three independently filtered
+  // searches. Never retain queries, hits or access checks across tool calls.
+  const queryVectors = new Map<string, Float32Array>();
   const passages = new Map<string, string>();
   const fetch = async (extra: Args): Promise<ShelfItem[]> => a.q
-    ? (await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...base, ...extra, limit }, "context")).hits.map((h) => {
+    ? (await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...base, ...extra, limit }, "context", queryVectors)).hits.map((h) => {
         if (h.evidence && h.snippet) passages.set(h.item.id, h.snippet);
         return h.item;
       })
@@ -294,6 +297,38 @@ const requireFiles = (ctx: ToolContext) => {
   if (!ctx.files) throw new ShelfError("files-off", "files are off");
   return ctx.files;
 };
+function getOne(ctx: ToolContext, a: Args) {
+  const item = ctx.shelf.get({ actor: ctx.actor, id: a.id });
+  if (!item) return { id: a.id, notFound: true, thirdParty: thirdParty() };
+  if (a.handoff && (a.finding !== undefined || item.kind !== "page")) throw new ShelfError("invalid", "Use a whole walkthrough for a handoff.");
+  if (a.edit && (a.finding !== undefined || a.handoff || !ctx.shelf.workers.allows(ctx.actor.keyName, "shelf_page_save")))
+    throw new ShelfError("invalid", "Request a whole study with the original editing key.");
+  const edit = a.edit ? ctx.shelf.studyDraft(ctx.actor, a.id) : undefined;
+  const handoff = a.handoff ? { handoff: verifyHandoff(ctx.shelf, ctx.actor, a.id, a.handoff) } : {};
+  let additions = workNotes(ctx.shelf, ctx.actor, item.id);
+  if (item.kind === "page") {
+    const research = readResearch(ctx.shelf, ctx.actor, item.id, a.finding);
+    // One finding: only the notes on the whole page and those whose finding is that finding now, exactly.
+    if (research && a.finding !== undefined) additions = additions.filter((n) => n.finding === undefined || n.currentIndex === a.finding);
+    const fields = additions.length ? ["additions.text", "additions.work"] : [];
+    if (edit && edit.version !== research?.version) throw new ShelfError("conflict", "Study changed. Read it again before editing.");
+    if (research) return { item, research, ...(edit ? { draft: edit.draft } : {}), ...handoff, ...(additions.length ? { additions } : {}), thirdParty: partyFor([item], [...RESEARCH_FIELDS, ...(a.edit ? ["draft"] : []), ...(research.practice ? ["research.practice"] : []), ...fields]) };
+  }
+  const notes = additions.length ? { additions } : {};
+  const fields = additions.length ? ["additions.text", "additions.work"] : [];
+  if (a.finding !== undefined) throw new ShelfError("invalid", "finding: only on a research page");
+  // Opening an item handed to this key's handle picks it up (spec part 17); an item handed to no one records nothing.
+  // The note is a side effect: if it fails, the read still answers, and the log names the item by id only.
+  if (item.kind !== "page" && !ctx.shelf.workers.bound(ctx.actor.keyName)) {
+    try {
+      ctx.shelf.pickUp({ actor: ctx.actor, id: item.id, via: "get" });
+    } catch (err) {
+      console.error(JSON.stringify({ kind: "shelf_pickup_error", tool: "shelf_get", id: item.id, error: err instanceof Error ? err.name : "unknown" }));
+    }
+  }
+  return { item, ...notes, thirdParty: partyFor([item], fields) };
+}
+
 const RUN: Record<ShelfToolName, Run> = {
   shelf_attach: (ctx, a) => requireFiles(ctx).fromUrl(ctx.actor, a.id, a.url),
   shelf_upload_link: (ctx, a) => {
@@ -318,36 +353,11 @@ const RUN: Record<ShelfToolName, Run> = {
       thirdParty: partyFor(r.hits.map((h) => h.item), ["snippet"]),
     };
   },
-  shelf_get: (ctx, a) => {
-    const item = ctx.shelf.get({ actor: ctx.actor, id: a.id });
-    if (!item) return { id: a.id, notFound: true, thirdParty: thirdParty() };
-    if (a.handoff && (a.finding !== undefined || item.kind !== "page")) throw new ShelfError("invalid", "Use a whole walkthrough for a handoff.");
-    if (a.edit && (a.finding !== undefined || a.handoff || !ctx.shelf.workers.allows(ctx.actor.keyName, "shelf_page_save")))
-      throw new ShelfError("invalid", "Request a whole study with the original editing key.");
-    const edit = a.edit ? ctx.shelf.studyDraft(ctx.actor, a.id) : undefined;
-    const handoff = a.handoff ? { handoff: verifyHandoff(ctx.shelf, ctx.actor, a.id, a.handoff) } : {};
-    let additions = workNotes(ctx.shelf, ctx.actor, item.id);
-    if (item.kind === "page") {
-      const research = readResearch(ctx.shelf, ctx.actor, item.id, a.finding);
-      // One finding: only the notes on the whole page and those whose finding is that finding now, exactly.
-      if (research && a.finding !== undefined) additions = additions.filter((n) => n.finding === undefined || n.currentIndex === a.finding);
-      const fields = additions.length ? ["additions.text", "additions.work"] : [];
-      if (edit && edit.version !== research?.version) throw new ShelfError("conflict", "Study changed. Read it again before editing.");
-      if (research) return { item, research, ...(edit ? { draft: edit.draft } : {}), ...handoff, ...(additions.length ? { additions } : {}), thirdParty: partyFor([item], [...RESEARCH_FIELDS, ...(a.edit ? ["draft"] : []), ...(research.practice ? ["research.practice"] : []), ...fields]) };
-    }
-    const notes = additions.length ? { additions } : {};
-    const fields = additions.length ? ["additions.text", "additions.work"] : [];
-    if (a.finding !== undefined) throw new ShelfError("invalid", "finding: only on a research page");
-    // Opening an item handed to this key's handle picks it up (spec part 17); an item handed to no one records nothing.
-    // The note is a side effect: if it fails, the read still answers, and the log names the item by id only.
-    if (item.kind !== "page" && !ctx.shelf.workers.bound(ctx.actor.keyName)) {
-      try {
-        ctx.shelf.pickUp({ actor: ctx.actor, id: item.id, via: "get" });
-      } catch (err) {
-        console.error(JSON.stringify({ kind: "shelf_pickup_error", tool: "shelf_get", id: item.id, error: err instanceof Error ? err.name : "unknown" }));
-      }
-    }
-    return { item, ...notes, thirdParty: partyFor([item], fields) };
+  shelf_get: getOne,
+  shelf_get_many: (ctx, a) => {
+    const results = (a.ids as string[]).map((id) => getOne(ctx, { id }));
+    const fields = new Set(results.flatMap((result) => result.thirdParty.fields));
+    return { results, thirdParty: thirdParty([...fields]) };
   },
   shelf_pick_up: (ctx, a) => {
     const r = ctx.shelf.pickUp({ actor: ctx.actor, id: a.id, via: "mark" });

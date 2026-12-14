@@ -104,6 +104,7 @@ test("scope shelf:page: saves pages and reads only its own; no links, no other k
   const h = setup();
   const tools = (await h.list("workers")).map((t) => t.name).sort();
   assert.deepEqual(tools, ["shelf_get", "shelf_media_upload", "shelf_page_save", "shelf_search", "shelf_study_check"]);
+  assert.equal((await h.call("workers", "shelf_get_many", { ids: ["01JZ0000000000000000000009"] })).rpcError?.code, -32602);
   // No link or idea saves: the tool isn't listed, and the store refuses it outright.
   const save = await h.call("workers", "shelf_save", { url: "https://example.com/a" });
   assert.equal(save.rpcError?.code, -32602);

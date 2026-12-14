@@ -15,9 +15,10 @@ Every item keeps who saved it and their note. The owner's notes matter most, bec
 
 | Tool | What it's for |
 |---|---|
-| `shelf_save`, `shelf_save_many` | Save a link or an idea with a note |
+| `shelf_save`, `shelf_save_many` | Batch up to 100 links or ideas with shelf_save_many. Check each outcome and retry only failed entries. |
 | `shelf_search` | Find items by words or by meaning |
 | `shelf_recent` | The newest items, filtered by saver, type, topic, board or who they're tagged to |
+| `shelf_get_many` | Open up to 10 distinct IDs in order. Each read picks up pending handoffs like shelf_get. |
 | `shelf_get` | One item in full; a research page also gives its findings, evidence, sources and version |
 | `shelf_context` | The owner's kept items and notes on a topic, to load before you start work |
 | `shelf_cite` | Record which items a finished piece of work drew on |

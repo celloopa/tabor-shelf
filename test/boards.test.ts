@@ -285,7 +285,7 @@ test("tools: the janitor's key lists read and curate tools only; the whole flow 
   const h = harness();
   h.keys.janitor = h.shelf.mintKey({ name: "janitor", handle: "janitor", scopes: ["shelf:read", "shelf:curate"] });
   const names = (await h.list("janitor")).map((t) => t.name).sort();
-  assert.deepEqual(names, ["shelf_article_queue", "shelf_article_save", "shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_context", "shelf_get", "shelf_pick_up", "shelf_proposals", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary", "shelf_wiki", "shelf_wiki_suggest"]);
+  assert.deepEqual(names, ["shelf_article_queue", "shelf_article_save", "shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_context", "shelf_get", "shelf_get_many", "shelf_pick_up", "shelf_proposals", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary", "shelf_wiki", "shelf_wiki_suggest"]);
   const a = (await h.call("researcher", "shelf_save", { url: "https://example.com/motion/a" })).out.item.id;
   const b = (await h.call("owner", "shelf_save", { url: "https://example.com/motion/b" })).out.item.id;
 

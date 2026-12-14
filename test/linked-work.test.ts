@@ -69,7 +69,7 @@ test("operator role ceilings narrow both discovery and dispatch without granting
     const name = "role-" + role.toLowerCase();
     h.keys[name] = h.shelf.mintKey({ name, handle: "worker", scopes: ["shelf:read","shelf:write","shelf:curate"] });
     const listed = (await h.list(name)).map(tool => tool.name);
-    const writes = listed.filter(tool => !["shelf_context","shelf_get","shelf_search","shelf_wiki","shelf_article_queue",
+    const writes = listed.filter(tool => !["shelf_context","shelf_get","shelf_get_many","shelf_search","shelf_wiki","shelf_article_queue",
       "shelf_recent","shelf_boards","shelf_board_items","shelf_proposals","shelf_vocabulary"].includes(tool));
     assert.deepEqual(writes, allowed, name);
     assert.ok((await h.call(name, "shelf_save", { text: "Refuse this" })).rpcError);

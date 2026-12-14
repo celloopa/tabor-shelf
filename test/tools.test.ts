@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { listRows } from "../src/mentions/index.ts";
 import { THIRD_PARTY_RULE } from "../src/tools/third-party.ts";
-import { makeShelf } from "./helpers.ts";
+import { fakeEmbedder, makeShelf } from "./helpers.ts";
 import { assertResult, harness } from "./server-harness.ts";
 
 const URL_A = "https://example.com/posts/springy-easing?utm_source=feed";
@@ -99,6 +99,9 @@ test("private and tossed items never reach a non-owner through any read tool", a
     assertResult("shelf_recent", recent.out);
     check(recent.out);
     assert.ok(JSON.stringify(recent.out).includes(kept.id));
+    const batch = await h.call(who, "shelf_get_many", { ids: hidden });
+    assertResult("shelf_get_many", batch.out);
+    assert.deepEqual(batch.out.results.map((entry: any) => entry.notFound), [true, true]);
     for (const id of hidden) {
       const g = await h.call(who, "shelf_get", { id });
       assertResult("shelf_get", g.out);
@@ -410,4 +413,63 @@ test("keyUsage refuses a non-owner in the store itself, and counts only the last
   assert.equal(researcher.callsLast7d, 1);
   assert.equal(researcher.lastUsedAt, "2026-11-20T00:00:00.000Z");
   assert.throws(() => h.shelf.keyUsage(h.researcher), /owner key only/);
+});
+
+test("targeted context embeds once per request, preserves ordering and checks access again", async t => {
+  const embedder = fakeEmbedder();
+  const h = harness({ shelf: { embedder } });
+  t.after(() => { h.app.page.shutdown(); h.shelf.close(); });
+  const direct = h.shelf.save({ actor: h.owner, text: "design grid for writer", for: ["writer"] }).item!;
+  const tagged = h.shelf.save({ actor: h.owner, text: "design grid tagged" }).item!;
+  h.shelf.tag({ actor: h.owner, id: tagged.id, handles: ["writer"] });
+  const general = h.shelf.save({ actor: h.owner, text: "design grid" }).item!;
+  const read = () => h.call("writer", "shelf_context", { q: "design grid", for: "writer" });
+  assert.deepEqual((await read()).out.items.map((i: { id: string }) => i.id), [direct.id, tagged.id, general.id]);
+  assert.equal(embedder.calls, 1);
+  h.shelf.setVisibility({ actor: h.owner, id: direct.id, visibility: "private" });
+  assert.deepEqual((await read()).out.items.map((i: { id: string }) => i.id), [tagged.id, general.id]);
+  assert.equal(embedder.calls, 2);
+  h.shelf.setAccess(h.owner, "shelf", "handle:researcher", "read");
+  assert.equal((await read()).rpcError?.code, -32602);
+  assert.equal(embedder.calls, 2);
+});
+
+test("mixed search still promotes complete matches among many partial hits", async t => {
+  const h = harness();
+  t.after(() => { h.app.page.shutdown(); h.shelf.close(); });
+  for (let i = 0; i < 80; i++) h.shelf.save({ actor: h.owner, text: "layout " + i });
+  const both = h.shelf.save({ actor: h.owner, text: "layout typography" }).item!;
+  const page = h.shelf.savePage({ actor: h.researcher, title: "Typography and layout", body: "Two examples." });
+  const result = await h.call("researcher", "shelf_search", { q: "layout typography", mode: "word" });
+  assert.deepEqual(new Set(result.out.hits.slice(0, 2).map((h: { item: { id: string } }) => h.item.id)), new Set([both.id, page.id]));
+});
+
+test("batch reads validate first, preserve order and record only visible pickups", async (t) => {
+  const h = harness();
+  t.after(() => { h.app.page.shutdown(); h.shelf.close(); });
+  const ids = [];
+  for (const url of [URL_A, URL_B]) {
+    const id = (await h.call("owner", "shelf_save", { url })).out.item.id;
+    await h.call("owner", "shelf_tag", { id, handles: ["researcher"] });
+    ids.push(id);
+  }
+  const [open, hidden] = ids;
+  await h.call("owner", "shelf_set_visibility", { id: hidden, visibility: "private" });
+  const missing = "01JZ0000000000000000000009";
+  const ten = Array.from({ length: 10 }, (_, i) => missing.slice(0, -1) + i);
+  for (const args of [{ ids: [] }, { ids: [open, open] }, { ids: [open, "bad"] }, { ids: [open, ...ten] }, { ids, edit: true }]) {
+    assert.equal((await h.call("researcher", "shelf_get_many", args)).isError, true);
+  }
+  const pickups = () => h.shelf.db.prepare("SELECT item_id FROM handoff_pickups").all().map((row) => row.item_id);
+  assert.deepEqual(pickups(), []);
+  const order = [hidden, open, missing];
+  const batch = await h.call("researcher", "shelf_get_many", { ids: order });
+  assertResult("shelf_get_many", batch.out);
+  hasThirdParty(batch.out);
+  assert.deepEqual(pickups(), [open]);
+  assert.deepEqual(batch.out.results, await Promise.all(order.map(async (id) => (await h.call("researcher", "shelf_get", { id })).out)));
+  assert.equal(batch.out.results[0].notFound, true);
+  assert.equal((await h.call("reader", "shelf_get_many", { ids: ten })).out.results.length, 10);
+  h.shelf.setAccess(h.owner, "shelf", "handle:writer", "read");
+  assert.equal((await h.call("researcher", "shelf_get_many", { ids })).rpcError?.code, -32602);
 });

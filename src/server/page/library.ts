@@ -338,8 +338,9 @@ export class Library {
   }
 
   /** The trail: save runs, uses grouped by work and agent, and the janitor's board sets, newest first. */
-  trail(days: number, now: number, only: TrailOnly = ""): TrailEvent[] {
+  trail(days: number, now: number, only: TrailOnly = "", limit = Infinity): TrailEvent[] {
     const since = new Date(now - days * 86_400_000).toISOString();
+    const members = new Map<TrailEvent, Set<string>>();
     const events: TrailEvent[] = [];
     if (only === "" || only === "save") {
       const saved = collect((until) => this.shelf.recent({ actor: this.actor, since, limit: PAGE, ...(until ? { until } : {}) }), WALL_MAX).items;
@@ -360,14 +361,16 @@ export class Library {
     }
     if (only === "" || only === "use") {
       const recentUses = this.uses().filter((u) => u.at >= since);
-      if (recentUses.length) this.getMany(recentUses.map((u) => u.itemId));
       const groups = new Map<string, TrailEvent>();
       for (const u of recentUses) {
         const key = `${u.ticket ?? ""}|${u.url ?? ""}|${u.by}`;
-        const item = this.get(u.itemId);
-        const e = groups.get(key) ?? { kind: "use" as const, at: u.at, by: u.by, work: { ticket: u.ticket, url: u.url }, items: [] };
-        if (item && !e.items.some((i) => i.id === item.id)) e.items.push(item);
-        groups.set(key, e);
+        let group = groups.get(key);
+        if (!group) {
+          group = { kind: "use", at: u.at, by: u.by, work: { ticket: u.ticket, url: u.url }, items: [] };
+          groups.set(key, group);
+          members.set(group, new Set());
+        }
+        members.get(group)!.add(u.itemId);
       }
       events.push(...groups.values());
     }
@@ -379,7 +382,18 @@ export class Library {
         }
       }
     }
-    return events.sort((a, b) => b.at.localeCompare(a.at));
+    // Rank whole events before fetching their items. Keep every member of a visible
+    // group, including citations older than the other events in the preview.
+    const visible = events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+    const selected = visible.filter(e => members.has(e));
+    const records = this.getMany(selected.flatMap(e => [...members.get(e)!]));
+    for (const e of selected) {
+      for (const id of members.get(e)!) {
+        const item = records.get(id);
+        if (item) e.items.push(item);
+      }
+    }
+    return visible;
   }
 
   janitor(archived: boolean, proposal: ShelfBoardProposal | undefined, boards: BoardSummary[]): JanitorData {

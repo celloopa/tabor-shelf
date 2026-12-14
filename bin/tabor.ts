@@ -1,18 +1,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { home } from '../src/setup/config.ts';
-import { doctor } from '../src/setup/doctor.ts';
-import { initKeys } from '../src/setup/keys.ts';
-import { storageAdmin } from '../src/setup/storage-admin.ts';
-import { attach } from "./attach.ts";
-import { backfillPictures } from "../src/setup/pictures-admin.ts";
+import { home } from '../src/setup/paths.ts';
 // tabor: the shelf's admin CLI.
 //   tabor keys mint --name N --handle H --scopes a,b   prints the new key once, to stdout; stores only its hash
 //   tabor keys list                                     names, handles, scopes and dates; never a key or hash
 //   tabor keys revoke --name N
 // The db is --db <path>, or env TABOR_DB.
 import { parseArgs } from "node:util";
-import { Shelf, ShelfError } from "../src/store/store.ts";
+import { KeyStore, ShelfError } from "../src/store/key-store.ts";
 
 const USAGE = "usage: tabor keys mint --name N --handle H --scopes a,b | keys list | keys revoke --name N  [--db path]";
 
@@ -32,7 +27,7 @@ function main(argv: string[]): number {
     process.stderr.write("tabor: set TABOR_DB or pass --db\n");
     return 2;
   }
-  const shelf = new Shelf({ path });
+  const shelf = new KeyStore({ path });
   try {
     if (cmd === "mint") {
       if (!values.name || !values.handle || !values.scopes) throw new ShelfError("invalid", "mint needs --name, --handle and --scopes");
@@ -67,11 +62,23 @@ if (import.meta.main) {
   const file = join(home(), '.env');
   if (existsSync(file)) process.loadEnvFile(file);
   const args = process.argv.slice(2);
-  if (args[0] === 'doctor') process.exitCode = await doctor();
-  else if (args[0] === 'storage') process.exitCode = await storageAdmin(args.slice(1));
-  else if (args[0] === 'pictures') process.exitCode = await backfillPictures(args.slice(1));
-  else if (args[0] === 'keys' && args[1] === 'init') {
-    try { initKeys(); } catch (e) { console.error(e instanceof Error ? e.message : 'key initialization failed'); process.exitCode = 1; }
-  } else process.exitCode = args[0] === "attach" ? await attach(args[1], args[2]) : main(args);
-
+  const [command, ...rest] = args;
+  if (command === "doctor") {
+    const { doctor } = await import("../src/setup/doctor.ts");
+    process.exitCode = await doctor();
+  } else if (command === "storage") {
+    const { storageAdmin } = await import("../src/setup/storage-admin.ts");
+    process.exitCode = await storageAdmin(rest);
+  } else if (command === "pictures") {
+    const { backfillPictures } = await import("../src/setup/pictures-admin.ts");
+    process.exitCode = await backfillPictures(rest);
+  } else if (command === "attach") {
+    const { attach } = await import("./attach.ts");
+    process.exitCode = await attach(args[1], args[2]);
+  } else if (command === "keys" && args[1] === "init") {
+    const { initKeys } = await import("../src/setup/keys.ts");
+    try { initKeys(); } catch (e) { console.error(e instanceof Error ? e.message : "key initialization failed"); process.exitCode = 1; }
+  } else {
+    process.exitCode = main(args);
+  }
 }

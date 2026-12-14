@@ -1,26 +1,25 @@
-import { workerRules } from "./workers.ts";
+import { KeyStore, HANDLE_PATTERN, ShelfError, type Actor, type ShelfErrorCode, type KeyStoreConfig } from "./key-store.ts";
+export { ShelfError, type Actor } from "./key-store.ts";
 // The shelf store (spec part 2). Dedupe, visibility and access are properties of this layer: every write checks the
 // actor's scopes here, and every read path (get, recent, word, meaning and hybrid search) selects its rows through one
 // filter, readFilter(), so no caller can leak a private or tossed item to a non-owner key or save one link twice.
 import { DIGEST_FIELDS, validDigest, validTimes, digestWords, digestChunks, type Digest, type DigestInput, type DigestEdit, type DigestClaim, type DigestJob } from "./digest.ts";
 import { THIRD_PARTY_RULE } from "../tools/third-party.ts";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { SQLInputValue } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { bundleMediaRefs, decodesImage, imageMime, localMediaId, MEDIA_BYTES, MEDIA_PER_HOUR, type MediaRef } from "./media.ts";
 import type { ItemPicture, ShelfFile, ShelfItem, Saver, Tag, ItemState, ItemKind, ItemType, Topic, Classifiers, Visibility, ShelfReviewResult, ShelfBoard, ShelfBoardProposal, BoardRef, ProposalState } from "../generated/types.ts";
 import { vocabulary } from "../generated/contract.ts";
-import { additions, aliases, identities, similar, type Match } from "./discovery.ts";
-import { migrate } from "./migrations.ts";
+import { additions, identities, similar, type Match } from "./discovery.ts";
 import { bundleTagMediaRefs, IMAGE_MIMES, isLocalNonMediaRoute, isPagePreview, NUL_CHAR, pageDocError, pageImages, pageMediaUrlError, VIDEO_MIMES, type TypedMediaRef, type WorkerPage, type PageRecord, type StoredPageDoc } from "./page-doc.ts";
 import { proseVoice, studyVoice } from "./voice.ts";
 import { needsVisual } from "./evidence.ts";
 import { normalizeUrl, urlKeyOf, baseHost, UrlError } from "./normalize.ts";
 import { ulid } from "./ulid.ts";
-import { hashKey, newKey, sameHash, isValidScope, importScope, KEY_PATTERN, KEY_NAME_PATTERN, SOURCE_PATTERN } from "./keys.ts";
+import { importScope, KEY_NAME_PATTERN, SOURCE_PATTERN } from "./keys.ts";
 import { cosine, fromBlob, toBlob, type Embedder } from "./embedder.ts";
 
-const HANDLE_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 export const RRF_K = 60;
@@ -33,29 +32,7 @@ const ALL_STATES: readonly ItemState[] = ["suggested", "kept", "tossed"];
 const NON_OWNER_READ = "i.visibility = 'shared' AND i.state <> 'tossed'";
 const DEFAULT_STATES: readonly ItemState[] = ["suggested", "kept"];
 const SYSTEM = "(system)";
-const CLI = "(cli)";
-
-type ShelfErrorCode = "forbidden" | "not-found" | "invalid" | "invalid-url" | "denied-host" | "needs-resolve" | "no-embedder" | "conflict" | "too-big" | "rate-limited" | "files-off" | "unsupported-type" | "storage-full" | "file-storage";
-export class ShelfError extends Error {
-  readonly code: ShelfErrorCode;
-  constructor(code: ShelfErrorCode, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
-
-/** Who is calling. Only authenticate() makes one; the store refuses any other object. */
-export interface Actor {
-  readonly keyName: string;
-  readonly handle: string;
-  readonly scopes: readonly string[];
-}
-
-export interface ShelfConfig {
-  /** A file path, or ":memory:". Default env TABOR_DB. */
-  path?: string;
-  /** The owner's handle. Default "owner". */
-  ownerHandle?: string;
+export interface ShelfConfig extends KeyStoreConfig {
   /** "direct": a non-owner's new save lands kept. "suggest" (default): suggested. Default env TABOR_AGENT_SAVES. */
   agentSaves?: "suggest" | "direct";
   /** Hosts the save refuses (and their subdomains). Default env TABOR_DENY_HOSTS, comma-separated. */
@@ -63,12 +40,7 @@ export interface ShelfConfig {
   /** Auto intake (spec part 19): a writer's new link, idea or research study goes on the shelf without waiting for review.
    *  Default env TABOR_AUTO_INTAKE=1; off otherwise. */
   autoIntake?: boolean;
-  /** JSON object mapping each lookup name to one or more source IDs. */
-  searchAliases?: string;
-  workerRoles?: string;
-  workerPolicy?: string;
   embedder?: Embedder;
-  now?: () => Date;
 }
 
 export interface SaveInput {
@@ -158,14 +130,6 @@ interface EnrichmentPatch {
   image?: string;
 }
 
-interface KeyInfo {
-  name: string;
-  handle: string;
-  scopes: string[];
-  createdAt: string;
-  revokedAt?: string;
-}
-
 /** One key's use, for the owner (shelf_keys). Never a key or its hash. */
 interface KeyUsage {
   name: string;
@@ -247,66 +211,21 @@ const REFERENCED = "p.type = 'research' AND EXISTS (SELECT 1 FROM page_reference
 const TOPICS = new Set<string>(vocabulary.topics.map((t) => t.slug));
 const TYPES = new Set<string>(vocabulary.types.map((t) => t.slug));
 
-export class Shelf {
-  readonly db: DatabaseSync;
-  readonly workers: ReturnType<typeof workerRules>;
-  readonly ownerHandle: string;
+export class Shelf extends KeyStore {
   private readonly agentSaves: "suggest" | "direct";
   private readonly denyHosts: string[];
-  private readonly names: Map<string, string[]>;
   private readonly autoIntake: boolean;
   private readonly embedder: Embedder | undefined;
-  private readonly now: () => Date;
-  private readonly actors = new WeakSet<Actor>();
   /** Vectors by model, then item seq: loaded from the vectors table on first use, kept current by setVector. */
   private readonly vectors = new Map<string, Map<number, Float32Array>>();
 
   constructor(config: ShelfConfig = {}) {
+    super(config);
     const env = process.env;
-    this.workers = workerRules(config.workerRoles, config.workerPolicy);
-    this.names = aliases(config.searchAliases ?? env.TABOR_SEARCH_ALIASES);
-    this.db = new DatabaseSync(config.path ?? env.TABOR_DB ?? ":memory:");
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    this.now = config.now ?? (() => new Date());
-    migrate(this.db, this.now);
-    this.ownerHandle = config.ownerHandle ?? "owner";
     this.agentSaves = config.agentSaves ?? (env.TABOR_AGENT_SAVES === "direct" ? "direct" : "suggest");
     this.denyHosts = (config.denyHosts ?? (env.TABOR_DENY_HOSTS ?? "").split(",")).map((h) => h.trim().toLowerCase()).filter(Boolean);
     this.autoIntake = config.autoIntake ?? env.TABOR_AUTO_INTAKE === "1";
     this.embedder = config.embedder;
-  }
-
-  close(): void {
-    this.db.close();
-  }
-
-  // ---------------------------------------------------------------- keys
-
-  /** Mints a key and returns it: the only time it exists outside the caller. Only its SHA-256 is stored. */
-  mintKey(input: { name: string; handle: string; scopes: string[] }): string {
-    if (!KEY_NAME_PATTERN.test(input.name)) throw new ShelfError("invalid", "key name: lowercase letters, digits and hyphens");
-    if (!HANDLE_PATTERN.test(input.handle)) throw new ShelfError("invalid", "handle: 2 to 32 lowercase letters, digits or hyphens");
-    const scopes = [...new Set(input.scopes)];
-    if (scopes.length === 0 || !scopes.every(isValidScope)) throw new ShelfError("invalid", "scopes: shelf:read, shelf:write, shelf:owner, shelf:enrich, shelf:digest, shelf:curate, shelf:page or shelf:import:<source>");
-    if (scopes.includes("shelf:owner") && input.handle !== this.ownerHandle) throw new ShelfError("invalid", "only the owner's handle may hold shelf:owner");
-    if (this.db.prepare("SELECT 1 FROM keys WHERE name = ?").get(input.name)) throw new ShelfError("invalid", "a key with that name exists");
-    const key = newKey();
-    this.db.prepare("INSERT INTO keys (name, handle, hash, scopes, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(input.name, input.handle, hashKey(key), scopes.join(" "), this.iso());
-    this.audit("keys.mint", CLI, null);
-    return key;
-  }
-
-  /** Every key's name, handle, scopes and dates. Never a key or its hash. */
-  listKeys(): KeyInfo[] {
-    const rows = this.db.prepare("SELECT name, handle, scopes, created_at, revoked_at FROM keys ORDER BY created_at, name").all() as Row[];
-    return rows.map((r) => ({
-      name: r.name as string,
-      handle: r.handle as string,
-      scopes: (r.scopes as string).split(" "),
-      createdAt: r.created_at as string,
-      ...(r.revoked_at ? { revokedAt: r.revoked_at as string } : {}),
-    }));
   }
 
   /**
@@ -340,39 +259,12 @@ export class Shelf {
     });
   }
 
-  revokeKey(name: string): boolean {
-    const done = this.revokeRow(name);
-    this.audit("keys.revoke", CLI, null);
-    return done;
-  }
-
   /** The owner revokes a key from his page or a tool (a connected app's, spec part 16): owner-checked, audited as his. */
   revokeKeyAs(actor: Actor, name: string): boolean {
     return this.call("keys.revoke", actor, null, () => {
       this.requireOwner(actor);
       return this.revokeRow(name);
     });
-  }
-
-  private revokeRow(name: string): boolean {
-    const res = this.db.prepare("UPDATE keys SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL").run(this.iso(), name);
-    // A revoked key ends its page sessions at once (spec part 7), and a connected app's OAuth tokens and codes (part 16).
-    this.db.prepare("DELETE FROM page_sessions WHERE key_name = ?").run(name);
-    this.db.prepare("DELETE FROM oauth_tokens WHERE key_name = ?").run(name);
-    this.db.prepare("DELETE FROM oauth_codes WHERE key_name = ?").run(name);
-    return Number(res.changes) > 0;
-  }
-
-  /** The actor for a presented key, or null. Compares SHA-256 hashes in constant time against every live key. */
-  authenticate(key: string): Actor | null {
-    const presented = hashKey(typeof key === "string" ? key : "");
-    const rows = this.db.prepare("SELECT name, handle, hash, scopes FROM keys WHERE revoked_at IS NULL").all() as Row[];
-    let found: Row | undefined;
-    for (const r of rows) if (sameHash(r.hash as string, presented) && !found) found = r;
-    if (!found || !KEY_PATTERN.test(key)) return null;
-    const actor: Actor = Object.freeze({ keyName: found.name as string, handle: found.handle as string, scopes: Object.freeze((found.scopes as string).split(" ")) });
-    this.actors.add(actor);
-    return actor;
   }
 
   /**
@@ -1048,12 +940,16 @@ export class Shelf {
   }
 
   /** Word (FTS5 bm25), meaning (cosine over stored vectors) or hybrid (reciprocal rank fusion, k = 60) search. */
-  async search(input: SearchInput & { actor: Actor }, scope: "everything" | "context" = "everything"): Promise<SearchResult> {
+  async search(input: SearchInput & { actor: Actor }, scope: "everything" | "context" = "everything", queryVectors?: Map<string, Float32Array>): Promise<SearchResult> {
     const { actor, q, mode = "hybrid", limit, ...filters } = input;
     this.check(actor);
     let queryVec: Float32Array | undefined;
     if (filters.kind !== "page" && this.readsShelf(actor) && mode !== "word" && this.embedder && typeof q === "string" && q.trim()) {
-      queryVec = (await this.embedder.embed([q]))[0];
+      queryVec = queryVectors?.get(q);
+      if (!queryVec) {
+        queryVec = (await this.embedder.embed([q]))[0];
+        if (queryVec) queryVectors?.set(q, queryVec);
+      }
     }
     return this.call("search", actor, null, () => {
       if (typeof q !== "string" || !q.trim() || q.length > 500) throw new ShelfError("invalid", "q: 1 to 500 characters");
@@ -2792,8 +2688,11 @@ export class Shelf {
     const terms = searchTerms(q);
     const rank = (hits: Ranked[], index: "items_fts" | "pages_fts") => {
       const ids = hits.map((h) => h.seq);
+      // With many candidates SQLite can restart FTS for every ID. Unary + keeps
+      // MATCH as the driving constraint and tests membership against those hits.
+      const rowid = ids.length >= 32 ? "+rowid" : "rowid";
       const complete = terms.length < 2 ? null : new Set(this.db.prepare(
-        `SELECT rowid FROM ${index} WHERE ${index} MATCH ? AND rowid IN (${ids.map(() => "?").join(",")})`
+        `SELECT rowid FROM ${index} WHERE ${index} MATCH ? AND ${rowid} IN (${ids.map(() => "?").join(",")})`
       ).all(terms.join(" AND "), ...ids).map((r) => r.rowid as number));
       return hits.map((h, i) => {
         const allTerms = h.allTerms || (complete?.has(h.seq) ?? false);
@@ -3098,10 +2997,6 @@ export class Shelf {
     return actor && this.actors.has(actor) ? actor.keyName : "(unknown)";
   }
 
-  private audit(op: string, keyName: string, itemId: string | null, ok = true): void {
-    this.db.prepare("INSERT INTO audit (at, op, key_name, item_id, ok) VALUES (?, ?, ?, ?, ?)").run(this.iso(), op, keyName, itemId, ok ? 1 : 0);
-  }
-
   /** @internal Shared by store operations and the article service. */
   tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn();
@@ -3114,10 +3009,5 @@ export class Shelf {
       this.db.exec("ROLLBACK");
       throw e;
     }
-  }
-
-  /** @internal Use the same clock for article timestamps and audit entries. */
-  iso(): string {
-    return this.now().toISOString();
   }
 }

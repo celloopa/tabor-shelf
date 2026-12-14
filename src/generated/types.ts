@@ -361,6 +361,8 @@ export interface ShelfContract {
   "tools/shelf_context.result": ShelfContextResult;
   "tools/shelf_contribute.input": ShelfContributeInput;
   "tools/shelf_contribute.result": ShelfContributeResult;
+  "tools/shelf_get_many.input": ShelfGetManyInput;
+  "tools/shelf_get_many.result": ShelfGetManyResult;
   "tools/shelf_get.input": ShelfGetInput;
   "tools/shelf_get.result": ShelfGetResult;
   "tools/shelf_keys.input": ShelfKeysInput;
@@ -1460,32 +1462,27 @@ export interface ShelfContributeResult {
   changed: boolean;
 }
 /**
- * One shelf item in full, with its savers and tags. A typed research page also answers research: its findings with their evidence and sources, the unknowns, figure captions and the page's version. Give finding to read just that one finding (zero-based) with its source and the work notes on it or on the whole page.
+ * Open up to ten distinct items together. Each read picks up pending handoffs just like shelf_get. For a single finding, edits or handoff verification use shelf_get.
  */
-export interface ShelfGetInput {
+export interface ShelfGetManyInput {
   /**
-   * Original saving key only. Return the complete study as draft for shelf_study_check. Use research.version for the edit.
+   * Distinct item IDs in the order to open them.
+   *
+   * @minItems 1
+   * @maxItems 10
    */
-  edit?: boolean;
-  id: Ulid;
+  ids: [Ulid, ...Ulid[]];
+}
+/**
+ * Full shelf_get results in request order. Missing and hidden items both return notFound.
+ */
+export interface ShelfGetManyResult {
   /**
-   * Read one finding and its source by the finding's zero-based index. Only valid for a research page that contains this finding.
+   * @minItems 1
+   * @maxItems 10
    */
-  finding?: number;
-  /**
-   * Verify a walkthrough against independently reviewed revision hashes and its chosen option, project, surface, audience and build. Returns conflict if support changed. Use without finding.
-   */
-  handoff?: {
-    walkRevision: string;
-    decisionRevision: string;
-    decisionId: Ulid;
-    selected: string;
-    build: string;
-    schemaVersion: 1;
-    project: string;
-    surface: string;
-    audience: string;
-  };
+  results: [ShelfGetResult, ...ShelfGetResult[]];
+  thirdParty: ThirdParty;
 }
 /**
  * The item, or notFound: true when no item with that id is visible to this key. A typed research page also carries research: the saving agent's words, data like any saved text.
@@ -1592,6 +1589,34 @@ export interface ShelfResearchFigure {
   image: string;
   caption: string;
   createdWith?: string;
+}
+/**
+ * One shelf item in full, with its savers and tags. A typed research page also answers research: its findings with their evidence and sources, the unknowns, figure captions and the page's version. Give finding to read just that one finding (zero-based) with its source and the work notes on it or on the whole page.
+ */
+export interface ShelfGetInput {
+  /**
+   * Original saving key only. Return the complete study as draft for shelf_study_check. Use research.version for the edit.
+   */
+  edit?: boolean;
+  id: Ulid;
+  /**
+   * Read one finding and its source by the finding's zero-based index. Only valid for a research page that contains this finding.
+   */
+  finding?: number;
+  /**
+   * Verify a walkthrough against independently reviewed revision hashes and its chosen option, project, surface, audience and build. Returns conflict if support changed. Use without finding.
+   */
+  handoff?: {
+    walkRevision: string;
+    decisionRevision: string;
+    decisionId: Ulid;
+    selected: string;
+    build: string;
+    schemaVersion: 1;
+    project: string;
+    surface: string;
+    audience: string;
+  };
 }
 /**
  * Every key on the shelf with its handle, scopes, dates and how much it has been used: when it was last used and how many calls it made in the last 7 days. Owner only. Never a key or its hash.

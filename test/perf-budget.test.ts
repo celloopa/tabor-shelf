@@ -383,3 +383,25 @@ test("APP-159 verification: batched paths preserve visibility, sort, counts and 
     fx.close();
   }
 });
+
+test("Home loads only visible citation groups and preserves the full Trail's first five events", () => {
+  let tick = T0;
+  const fx = makeShelf({ now: () => new Date(tick) });
+  try {
+    migrateCitations(fx.shelf.db);
+    const ids = Array.from({ length: 9 }, (_, i) => fx.shelf.save({ actor: fx.owner, url: "https://example.com/event/" + i }).item!.id);
+    for (const [i, id] of ids.entries()) {
+      tick += 1000;
+      recordCitations(fx.shelf, fx.owner, { work: { ticket: "APP-" + (i === 0 ? 9 : i + 1) }, itemIds: [id] }, () => new Date(tick));
+    }
+    const full = new Library(fx.shelf, fx.owner).trail(7, tick);
+    const preview = new Library(fx.shelf, fx.owner);
+    const getMany = preview.getMany.bind(preview);
+    const loaded: string[] = [];
+    preview.getMany = ids => { loaded.push(...ids); return getMany(ids); };
+    assert.deepEqual(preview.trail(7, tick, "", 5), full.slice(0, 5));
+    assert.deepEqual(loaded, [ids[8], ids[0], ids[7], ids[6], ids[5], ids[4]]);
+  } finally {
+    fx.shelf.close();
+  }
+});
