@@ -189,7 +189,7 @@ test("contract: a done write validates as an item, and every reason code fits en
   const at = "2026-11-30T12:00:00.000Z";
   const base = { id: "01JDZ0000000000000000000AA", kind: "link", url: "https://blog.example.org/a", urlKey: "a".repeat(64), state: "suggested", savers: [{ by: "scout", at, for: [] }], visibility: "shared", tags: [], createdAt: at, updatedAt: at };
   assert.ok(item({ ...base, enrichment: { state: "done", at, model: "gpt-6-luna" }, description: c.value.description, classifiers: c.value.classifiers }), JSON.stringify(item.errors));
-  const codes: ReasonCode[] = ["fetch-timeout", "fetch-blocked", "model-error", "model-invalid", "embed-error"];
+  const codes: ReasonCode[] = ["fetch-timeout", "fetch-blocked", "model-error", "model-auth", "model-invalid", "embed-error"];
   for (const error of codes) assert.ok(item({ ...base, enrichment: { state: "failed", at, error } }), error);
 });
 
@@ -340,4 +340,54 @@ test("a provider outage still indexes the fetched screen title and queues its pr
   assert.equal(result.model, "metadata");
   assert.equal(result.title, "Studio · Web screen");
   assert.ok(store.items.get("screen")?.vector);
+});
+
+test("model-auth: falls back immediately to metadataOnly with vector and degraded log when deterministic input exists", async () => {
+  const linkWithMeta: PendingItem = { id: "m1", kind: "link", url: "https://blog.example.org/m1", notes: [] };
+  const ideaWithText = ideaItem("i1");
+  const bareWithNote: PendingItem = { id: "n1", kind: "link", url: "https://blog.example.org/n1", notes: ["motion reference"] };
+  const store = new MemoryStore([linkWithMeta, ideaWithText, bareWithNote]);
+  const m = fakeModel(new ModelFailure("auth", "sign-in expired"));
+  const fetch: FetchLike = async (url) => {
+    if (String(url).endsWith("/m1")) return pageFetch("Design motion guide", "Synthetic text.")(url, {});
+    return new Response("<html><head></head><body></body></html>");
+  };
+  const { d, logs, sleeps } = deps(store, { fetch, direct: m.direct });
+  const s = await runOnce(d, { concurrency: 1 });
+  assert.deepEqual([s.done, s.failed], [3, 0]);
+  assert.equal(m.prompts.length, 3, "one model attempt per item, zero retries");
+  assert.deepEqual(sleeps, []);
+  assert.deepEqual(logs.map((l) => ({ id: l.id, outcome: l.outcome, degraded: l.degraded })), [
+    { id: "m1", outcome: "done", degraded: "model-auth" },
+    { id: "i1", outcome: "done", degraded: "model-auth" },
+    { id: "n1", outcome: "done", degraded: "model-auth" },
+  ]);
+  for (const l of logs) assert.deepEqual(Object.keys(l).sort(), ["degraded", "id", "ms", "outcome", "tokens"]);
+  const allLogs = JSON.stringify(logs);
+  for (const sensitive of ["Design motion guide", "motion reference", "groups saves", "blog.example.org", "sign-in expired"]) {
+    assert.ok(!allLogs.includes(sensitive), sensitive);
+  }
+  for (const id of ["m1", "i1", "n1"]) {
+    const item = store.items.get(id)!;
+    assert.equal(item.enrichment.state, "done");
+    assert.equal(item.enrichment.model, "metadata");
+    assert.ok(item.classifiers);
+    assert.ok(item.vector);
+  }
+  assert.equal(store.items.get("m1")!.title, "Design motion guide");
+});
+
+test("model-auth: fails fast with failed:model-auth when there is no deterministic input", async () => {
+  const bare: PendingItem = { id: "b1", kind: "link", url: "https://blog.example.org/empty", notes: [] };
+  const store = new MemoryStore([bare]);
+  const m = fakeModel(new ModelFailure("auth", "sign-in expired"));
+  const emptyFetch: FetchLike = async () => new Response("<html><head></head><body></body></html>");
+  const { d, logs, sleeps } = deps(store, { fetch: emptyFetch, direct: m.direct });
+  const s = await runOnce(d);
+  assert.deepEqual([s.done, s.failed], [0, 1]);
+  assert.equal(m.prompts.length, 1, "zero second attempt and zero worker retries");
+  assert.deepEqual(sleeps, []);
+  assert.equal(store.items.get("b1")!.enrichment.state, "failed");
+  assert.equal(store.items.get("b1")!.enrichment.error, "model-auth");
+  assert.deepEqual(logs.map((l) => l.outcome), ["failed:model-auth"]);
 });

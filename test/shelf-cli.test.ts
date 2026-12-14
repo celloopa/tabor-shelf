@@ -254,7 +254,8 @@ test("shelf page --research sends the envelope as is, and refuses a wrong type, 
     "/text.json": JSON.stringify({ ...SYNTH, body: "# words" }), "/bad.json": "{not json", "/t.json": JSON.stringify({ ...SYNTH, ticket: "APP-1" }) };
   const ok = fakeIo({ files, answer: { id: ITEM, url: `https://shelf.example.test/p/${ITEM}` } });
   assert.equal(await run(["page", "--research", "/r.json", "--ticket", "WEB-1"], ok.io), 0, ok.err());
-  assert.deepEqual(ok.sent[0]!.body.params, { name: "shelf_page_save", arguments: { ...SYNTH, ticket: "WEB-1" } });
+  assert.equal(ok.sent[0]!.body.params.name, "shelf_page_save");
+  assert.deepEqual(ok.sent[0]!.body.params.arguments, { ...SYNTH, ticket: "WEB-1" });
   assert.equal(ok.out(), `https://shelf.example.test/p/${ITEM}\n`);
   const refusals: Array<[string[], RegExp]> = [
     [["page", "--research", "/md.json"], /type "report": --research takes type research only/],

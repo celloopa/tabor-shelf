@@ -30,6 +30,23 @@ export function fileConfig(env: Record<string, string | undefined>, log: (line: 
   return { endpoint: env.TABOR_R2_ENDPOINT!, bucket: env.TABOR_R2_BUCKET!, accessKeyId: env.TABOR_R2_ACCESS_KEY_ID!, secretAccessKey: env.TABOR_R2_SECRET_ACCESS_KEY!, ...(env.TABOR_R2_REGION ? { region: env.TABOR_R2_REGION } : {}) };
 }
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const MAX_IMAGE_DIM = 20_000;
+function sanitizeDims(w: unknown, h: unknown): { width: number; height: number } | null {
+  if (typeof w !== "number" || typeof h !== "number" || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+  const width = Math.round(w), height = Math.round(h);
+  if (width < 1 || width > MAX_IMAGE_DIM || height < 1 || height > MAX_IMAGE_DIM) return null;
+  return { width, height };
+}
+async function measureImage(source: Uint8Array | string): Promise<{ width: number; height: number } | null> {
+  try {
+    const { default: sharp } = await import("sharp");
+    const meta = await sharp(source, { limitInputPixels: 40_000_000 }).metadata();
+    const swapped = typeof meta.orientation === "number" && meta.orientation >= 5 && meta.orientation <= 8;
+    return swapped ? sanitizeDims(meta.height, meta.width) : sanitizeDims(meta.width, meta.height);
+  } catch {
+    return null;
+  }
+}
 export function fileType(b: Uint8Array): { mime: ShelfFile["mime"]; ext: string } | null {
   const image = imageMime(b);
   if (image) return { mime: image as ShelfFile["mime"], ext: image === "image/jpeg" ? "jpg" : image.slice(6) };
@@ -154,6 +171,7 @@ export class ItemFiles {
       checkFree(this.driver!, bytes);
       const preview = type.mime.startsWith("video/") ? await decodeClip(spool, type.mime) : null;
       if (!preview && !await decodesImage(spool, type.mime)) throw new ShelfError("unsupported-type", "Cannot decode the image. Export a PNG, JPEG, WebP or GIF.");
+      const dims = type.mime.startsWith("image/") ? await measureImage(spool) : null;
       key = `items/${item}/${id}.${type.ext}`;
       await this.driver!.put(key, spool, type.mime, bytes);
       // Recheck visibility and the live key after the stream: revocation cannot finish an attachment.
@@ -162,7 +180,9 @@ export class ItemFiles {
       this.shelf.fileWrite(live, item);
       const added_at = new Date(this.now()).toISOString();
       this.transaction(() => {
-        db.prepare("INSERT INTO item_files VALUES(?,?,?,?,?,?,?,?,?)").run(id,item,key!,type.mime,bytes,sha.digest("hex"),source,actor.handle,added_at);
+        db.prepare("INSERT INTO item_files(id,item_id,r2_key,mime,bytes,sha256,source_url,added_by,added_at,width,height) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .run(id, item, key!, type.mime, bytes, sha.digest("hex"), source, actor.handle, added_at, dims?.width ?? null, dims?.height ?? null);
+        if (dims) db.prepare("UPDATE items SET image_width = COALESCE(image_width, ?), image_height = COALESCE(image_height, ?) WHERE id = ?").run(dims.width, dims.height, item);
         db.prepare("INSERT INTO file_storage VALUES(?,?)").run(id, this.driver!.kind);
         if (preview) keepPreview(db, id, preview);
         db.prepare("UPDATE file_uploads SET reserved=0 WHERE id=?").run(id);
@@ -194,11 +214,14 @@ export class ItemFiles {
     if (this.usage() + bytes.length > this.caps.bucket) throw new ShelfError("storage-full", "shelf storage full");
     mkdirSync(this.spoolDir, { recursive: true, mode: 0o700 });
     try {
+      const dims = await measureImage(bytes);
       writeFileSync(spool, bytes, { flag: "wx", mode: 0o600 });
       await this.driver!.put(key, spool, mime, bytes.length);
       this.transaction(() => {
         if (this.usage() + bytes.length > this.caps.bucket) throw new ShelfError("storage-full", "shelf storage full");
-        db.prepare("INSERT INTO item_files VALUES(?,?,?,?,?,?,?,?,?)").run(id, item, key, mime, bytes.length, createHash("sha256").update(bytes).digest("hex"), source, "shelf", new Date(this.now()).toISOString());
+        db.prepare("INSERT INTO item_files(id,item_id,r2_key,mime,bytes,sha256,source_url,added_by,added_at,width,height) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .run(id, item, key, mime, bytes.length, createHash("sha256").update(bytes).digest("hex"), source, "shelf", new Date(this.now()).toISOString(), dims?.width ?? null, dims?.height ?? null);
+        if (dims) db.prepare("UPDATE items SET image_width = ?, image_height = ? WHERE id = ?").run(dims.width, dims.height, item);
         db.prepare("INSERT INTO file_storage VALUES(?,?)").run(id, this.driver!.kind);
         const done = db.prepare("UPDATE item_pictures SET state='done', file_id=?, at=? WHERE item_id=? AND state='pending'").run(id, new Date(this.now()).toISOString(), item);
         if (Number(done.changes) === 0) throw new ShelfError("conflict", "picture already settled");

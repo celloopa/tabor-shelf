@@ -18,7 +18,7 @@ export interface PendingItem {
 }
 
 /** Reason codes for enrichment.error. Hyphenated: the contract's pattern is ^[a-z][a-z0-9-]{1,63}$. */
-export type ReasonCode = "fetch-timeout" | "fetch-blocked" | "model-error" | "model-invalid" | "embed-error";
+export type ReasonCode = "fetch-timeout" | "fetch-blocked" | "model-error" | "model-auth" | "model-invalid" | "embed-error";
 
 /** What the worker writes. The store stamps `at` and keeps every person-written field as it was. `image` is a link's
  * preview picture URL from its page's metadata, which the store queues for the picture fetch (APP-103). */

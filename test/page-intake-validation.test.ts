@@ -45,7 +45,7 @@ function setup() {
     body: new Uint8Array(PNG),
   });
   const insertItemFile = (itemId: string, id: string, mime: string) => {
-    h.shelf.db.prepare("INSERT INTO item_files VALUES (?,?,?,?,?,?,?,?,?)")
+    h.shelf.db.prepare("INSERT INTO item_files (id, item_id, r2_key, mime, bytes, sha256, source_url, added_by, added_at) VALUES (?,?,?,?,?,?,?,?,?)")
       .run(id, itemId, `items/${itemId}/${id}.bin`, mime, 16, "0".repeat(64), null, "researcher", clock.toISOString());
     return `https://shelf.example/shelf/f/${id}`;
   };

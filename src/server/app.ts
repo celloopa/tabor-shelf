@@ -31,7 +31,7 @@ import { markdownPageError, saveOne, savePage, type MentionQueue, type ToolConte
 import { thirdParty } from "../tools/third-party.ts";
 import { toPending } from "./enrich-store.ts";
 import { evidenceNote, needsVisual } from "../store/evidence.ts";
-import { handleRpc, malformed, type RpcRequest, type RpcResponse } from "./mcp.ts";
+import { envelope, handleRpc, malformed, type RpcRequest, type RpcResponse } from "./mcp.ts";
 import { RateLimit } from "./rate.ts";
 import { COOKIE, checkBasePath, createPage, type Page } from "./page/index.ts";
 import type { ShelfResolver } from "./resolve.ts";
@@ -210,6 +210,14 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
   // ---------------------------------------------------------------- MCP
 
   const mcpLimit = bodyLimit({ maxSize: MCP_BODY_MAX, onError: (c) => c.json(errBody("too-big", "requests are at most 1 MB"), 413) });
+  app.use("/mcp", async (c, next) => {
+    const origin = c.req.header("origin");
+    if (origin !== undefined && origin !== new URL(pageBase(c)).origin && !originAllowed(origin, cors)) {
+      return c.json(errBody("forbidden", "origin not allowed"), 403);
+    }
+    c.header("Cache-Control", "private, no-store");
+    await next();
+  });
   app.post("/mcp", mcpLimit, async (c) => {
     const actor = authorize(c, false, true);
     if (actor instanceof Response) return actor;
@@ -220,8 +228,10 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
       refused(c, 400, "bearer-ok");
       return c.json(fail(-32700, "parse error"), 400);
     }
+    const checked = envelope(c.req.raw.headers, body);
+    if (checked.error) return c.json(checked.error, checked.status ?? 400);
     const ctx = toolContext(actor, c);
-    const one = (msg: unknown) => handleRpc(ctx, deps.version, msg as RpcRequest, (line) => log({ kind: "shelf_call", tool: line.tool, key: actor.keyName, ok: line.ok, ms: line.ms, at: at() }), now);
+    const one = (msg: unknown) => handleRpc(ctx, deps.version, msg as RpcRequest, (line) => log({ kind: "shelf_call", tool: line.tool, key: actor.keyName, ok: line.ok, ms: line.ms, at: at() }), now, checked.modern);
     if (Array.isArray(body)) {
       if (body.length === 0 || body.length > BATCH_MAX) {
         refused(c, 400, "bearer-ok");

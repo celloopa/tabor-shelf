@@ -28,12 +28,12 @@ export interface DirectAnswer {
   ms: number;
   model?: string;
 }
-/** One model call. Throws ModelFailure: `invalid` when the answer wasn't JSON, `error` for anything else. */
+/** One model call. Throws ModelFailure: `invalid` when the answer wasn't JSON, `auth` when sign-in expired, `error` for anything else. */
 export type DirectFn = (prompt: string, opts: DirectOptions) => Promise<DirectAnswer>;
 
 export class ModelFailure extends Error {
-  readonly kind: "invalid" | "error";
-  constructor(kind: "invalid" | "error", message: string) { super(message); this.name = "ModelFailure"; this.kind = kind; }
+  readonly kind: "invalid" | "auth" | "error";
+  constructor(kind: "invalid" | "auth" | "error", message: string) { super(message); this.name = "ModelFailure"; this.kind = kind; }
 }
 
 // ---------------------------------------------------------------- the prompt
@@ -177,8 +177,9 @@ export interface DescribeResult extends Described {
 interface DescribeDeps { direct?: DirectFn; model?: string; effort?: Effort; env?: Record<string, string | undefined> }
 
 /**
- * Describes one item: at most two calls. Throws EnrichError model-error when the call itself fails, and model-invalid
- * when the second answer is still structurally broken. A vocabulary miss on the second answer is repaired to `other`.
+ * Describes one item: at most two calls. Throws EnrichError model-auth on auth failure, model-error when the call
+ * itself fails, and model-invalid when the second answer is still structurally broken. A vocabulary miss on the second
+ * answer is repaired to `other`.
  */
 export async function describe(input: DescribeInput, deps: DescribeDeps = {}): Promise<DescribeResult> {
   const pref = settings(deps.env ?? process.env).enrichment;
@@ -195,6 +196,7 @@ export async function describe(input: DescribeInput, deps: DescribeDeps = {}): P
       answer = await direct(buildPrompt(input, reason), opts);
     } catch (e) {
       if (e instanceof ModelFailure && e.kind === "invalid") { reason = "the answer was not valid JSON"; continue; }
+      if (e instanceof ModelFailure && e.kind === "auth") throw new EnrichError("model-auth");
       throw new EnrichError("model-error");
     }
     ms += answer.ms;

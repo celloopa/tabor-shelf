@@ -711,6 +711,9 @@ export function createPage(deps: PageDeps): Page {
         }
       }
       const agents = new AgentsReader(shelf, s.actor, common.now, lib);
+      // The agent views read every handoff with its stage anyway: read them first, so the rail's waiting counts come
+      // from them instead of a second pass over the same handoffs.
+      if (view.kind === "agents" || view.kind === "handoffs" || view.kind === "agent") agents.handoffs();
       const rail = lib.rail();
       const waiting = agents.waiting();
       const ctx: Ctx = {

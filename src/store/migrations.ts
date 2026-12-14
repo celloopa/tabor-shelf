@@ -609,6 +609,16 @@ export const MIGRATIONS: readonly Migration[] = [
       CHECK ((token IS NULL) = (published IS NULL))
     );`,
   },
+  {
+    version: 21,
+    name: "stored image dimensions for layout-stable cards (APP-113)",
+    sql: `
+      ALTER TABLE items ADD COLUMN image_width INTEGER;
+      ALTER TABLE items ADD COLUMN image_height INTEGER;
+      ALTER TABLE item_files ADD COLUMN width INTEGER;
+      ALTER TABLE item_files ADD COLUMN height INTEGER;
+    `,
+  },
 ];
 
 /** Applies every migration not yet applied. Returns the versions it applied (empty when up to date). Each is stamped with

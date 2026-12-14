@@ -1,3 +1,4 @@
+import { toolRequest } from "../src/mcp-http.ts";
 // shelf: the CLI a Claude Code lead runs against the live shelf, with its own key (spec part 8). Each command is one
 // MCP tools/call on <TABOR_SHELF_URL>/mcp. The key is read from its file at call time and never printed, logged or put
 // in an error. Text output by default; --json prints the tool's answer as the server sent it.
@@ -406,12 +407,7 @@ function readKey(io: Io, path: string): string {
 async function callTool(io: Io, base: string, key: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
   let res: Response;
   try {
-    res = await io.fetch(`${base.replace(/\/+$/, "")}/mcp`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    res = await io.fetch(`${base.replace(/\/+$/, "")}/mcp`, toolRequest(1, tool, args, key));
   } catch (e) {
     throw new CliError(`can't reach the shelf at ${base} (${e instanceof Error ? e.name : "network error"})`);
   }

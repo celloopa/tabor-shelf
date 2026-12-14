@@ -18,7 +18,7 @@ import { renderMarkdown } from "./markdown.ts";
 import { additionsHtml, articleByline, articleCredits, articleReader, STALE_LINE, button, hidden, layout, noteParts, withoutTitle, type ButtonStyle } from "./render.ts";
 import { agentView, avatar, handoffsView, itemHanded, teamView, type AgentRow, type HandForm } from "./agents-views.ts";
 import type { AgentPage, AgentWeek, Handoff } from "./agents.ts";
-import { lifeShow, type AllState, type BoardSummary, type ItemDetail, type JanitorData, type ProjectData, type ProjectSummary, type Rail, type SetChange, type Show, type TrailEvent, type TrailOnly, type View, type WallData } from "./library.ts";
+import { lifeShow, type AllState, type BoardSummary, type ImageDims, type ItemDetail, type JanitorData, type ProjectData, type ProjectSummary, type Rail, type SetChange, type Show, type TrailEvent, type TrailOnly, type View, type WallData } from "./library.ts";
 
 export type Q = Record<string, string | undefined>;
 
@@ -46,6 +46,8 @@ export interface Ctx {
   articles?: ReadonlyMap<string, ArticleView> | undefined;
   /** Compact previews for page items (APP-160), batch-loaded without N+1. */
   pages?: ReadonlyMap<string, PagePreview> | undefined;
+  /** Stored pixel dimensions keyed by local image URL (`/f/<id>`), for layout-stable cards (APP-113). */
+  dims?: ReadonlyMap<string, ImageDims> | undefined;
   intakeItems?: ReadonlyMap<string, ShelfItem | null>;
   /** The open item had a write-up that no longer matches its original (APP-144); no article is shown. */
   staleArticle?: boolean | undefined;
@@ -302,7 +304,7 @@ function tile(item: ShelfItem, c?: Ctx, mode: TileMode = c ? "card" : "cover"): 
  *  is its poster with a play chip (its length once the script reads it): the chip plays it in place, and without the
  *  script the chip opens the item, where the video has its controls. The loading line shows only while the script
  *  says it's loading (data-state), so without the script a picture is never stuck behind it. */
-function media(c: Ctx, item: ShelfItem, where: "card" | "detail"): string {
+function media(c: Ctx, item: ShelfItem, where: "card" | "detail", dims: ReadonlyMap<string, ImageDims> | undefined = c.dims): string {
   if (item.kind === "page" && where === "detail") return "";
   const video = videoOf(item, c);
   const image = imageOf(item, c);
@@ -318,7 +320,9 @@ function media(c: Ctx, item: ShelfItem, where: "card" | "detail"): string {
     return `<div class="pic" data-media="video"><video preload="none" playsinline src="${esc(fileUrl(c, video.url))}"${poster} aria-hidden="true" tabindex="-1"></video><span class="pic-msg" aria-hidden="true">Loading video</span>${state}${open}<a class="media-ctl" href="${esc(itemHref(c, item.id))}" data-play aria-label="Play ${esc(t.text)}"><span class="pp">${PLAY}</span><span class="tm" data-dur>${duration}</span></a></div>`;
   }
   if (image) {
-    return `<div class="pic" data-media="picture"><img src="${esc(fileUrl(c, image.url))}" alt="${where === "detail" ? esc(t.text) : ""}" loading="lazy" decoding="async"><span class="pic-msg" aria-hidden="true">Loading picture</span>${open}</div>`;
+    const d = dims?.get(image.url);
+    const sizeAttrs = d && d.width > 0 && d.height > 0 ? ` width="${d.width}" height="${d.height}"` : "";
+    return `<div class="pic" data-media="picture"><img src="${esc(fileUrl(c, image.url))}"${sizeAttrs} alt="${where === "detail" ? esc(t.text) : ""}" loading="lazy" decoding="async"><span class="pic-msg" aria-hidden="true">Loading picture</span>${open}</div>`;
   }
   if (where === "detail" && item.kind === "idea" && (c.articles?.has(item.id) || noteOf(item).long)) return "";
   return `<div class="pic tile">${where === "card" ? tile(item, c, "card") : tile(item, undefined, "cover")}${open}</div>`;
@@ -621,6 +625,7 @@ function keepAll(c: Ctx, items: ShelfItem[]): string {
 }
 
 function boardView(c: Ctx, view: Extract<View, { kind: "board" }>, d: WallData & { board: ShelfBoard }): string {
+  const vc = d.dims ? { ...c, dims: d.dims } : c;
   const b = d.board;
   const q: Q = { board: b.id, show: view.show === "all" ? undefined : view.show, topic: view.topic || undefined };
   const access = b.access.mode === "restricted" ? `Only ${b.access.handles.length ? b.access.handles.map((h) => esc(who(c, h))).join(", ") : "you"} can read it.` : "Every agent can read it.";
@@ -630,7 +635,7 @@ ${seg("Filter by use", SHOWS.map(([k, l]) => ({ label: l, href: link(c.base, { .
 ${topicChips(c, d.topics, view.topic, q)}
 ${d.projects.length ? `<div class="chips-row"><span class="lbl">Brought up in</span>${d.projects.map((p) => `<a class="chip" href="${esc(projectHref(c, p))}">${esc(p)}</a>`).join("")}</div>` : ""}
 </div>
-${d.items.length ? wall(c, d.items, d.lives) : `<p class="empty">${SHOW_EMPTY[view.show]}</p>`}
+${d.items.length ? wall(vc, d.items, d.lives) : `<p class="empty">${SHOW_EMPTY[view.show]}</p>`}
 ${d.total > d.counts.all ? `<p class="meta more">Showing the newest ${d.counts.all} of ${d.total}. Search to find older ones.</p>` : ""}`;
 }
 
@@ -647,6 +652,7 @@ function select(name: string, label: string, any: string, value: string, options
 interface AllExtras { savers: string[]; types: ItemType[]; sources: string[] }
 
 function allView(c: Ctx, view: Extract<View, { kind: "all" }>, d: WallData, x: AllExtras): string {
+  const vc = d.dims ? { ...c, dims: d.dims } : c;
   const base: Q = { view: "all", q: view.q || undefined, saver: view.saver || undefined, type: view.type || undefined, source: view.source || undefined };
   const q: Q = { ...base, state: view.state || undefined, topic: view.topic || undefined };
   const title = view.q ? `“${view.q}”` : STATE_TITLE[view.state];
@@ -670,7 +676,7 @@ ${button("secondary", "Filter")}${filtering ? `<a class="quiet-link" href="${esc
 </div>
 ${d.meaningUnavailable ? `<p class="meta">Matching words only right now.</p>` : ""}
 ${d.subjects?.length ? `<nav aria-label="Matching subjects">${d.subjects.map(s => `<a class="quiet-link" href="${esc(c.base)}/wiki?subject=${encodeURIComponent(s.id)}">Explore ${esc(s.name)}</a>`).join(" · ")}</nav>` : ""}
-${shown ? wall(c, d.items, d.lives, item => d.passages?.get(item.id)) : d.subjects?.length ? "" : `<p class="empty">${empty}</p>`}
+${shown ? wall(vc, d.items, d.lives, item => d.passages?.get(item.id)) : d.subjects?.length ? "" : `<p class="empty">${empty}</p>`}
 <p class="next" id="next" hidden><a href="${esc(c.back)}">Load the next batch</a></p>`;
 }
 
@@ -683,6 +689,7 @@ ${projects.length ? `<div class="stacks">${projects.map((p) => stack(c, { href: 
 }
 
 function projectView(c: Ctx, d: ProjectData): string {
+  const vc = d.dims ? { ...c, dims: d.dims } : c;
   const used = (i: ShelfItem) => `Used here ${d.usedHere.get(i.id) ?? 0}×`;
   const ticket = (t: string | undefined, url: string | undefined) => {
     const href = t ? c.ticketHref(t) : safeHref(url);
@@ -692,12 +699,12 @@ function projectView(c: Ctx, d: ProjectData): string {
   const lead = d.again.length ? d.again : d.other;
   return `<div class="head"><div><h1>${esc(d.key)}</h1><p class="sub">${plural(d.usedHere.size, "item")} used in ${plural(d.works.length, "piece")} of work</p></div></div>
 <section aria-labelledby="p-again"><h2 id="p-again">${d.again.length ? "Come back to" : "Used here"} <span class="num">${lead.length}</span></h2>
-${lead.length ? wall(c, lead, d.lives, used) : `<p class="empty">Nothing here is marked to come back to.</p>`}</section>
+${lead.length ? wall(vc, lead, d.lives, used) : `<p class="empty">Nothing here is marked to come back to.</p>`}</section>
 <section class="section" aria-labelledby="p-work"><h2 id="p-work">Its work</h2>
 ${d.works.map((w) => `<div class="work"><div><p class="wt">${ticket(w.ticket, w.url)}</p><p class="meta">${esc(who(c, w.by))} used ${w.items.length}, ${when(w.at, c.now)}</p></div><div class="minirow">${w.items.map((i) => mini(c, i)).join("")}</div></div>`).join("")}</section>
 ${d.boards.length ? `<section class="section" aria-labelledby="p-boards"><h2 id="p-boards">Its boards</h2><div class="stacks small">${d.boards.map((b) => boardStack(c, b, true)).join("")}</div></section>` : ""}
-${d.again.length && d.other.length ? `<details class="section"><summary>${CHEV}<span class="h">Used once or not marked</span> <span class="num">${d.other.length}</span></summary>${wall(c, d.other, d.lives, used, true)}</details>` : ""}
-${d.done.length ? `<details class="section"><summary>${CHEV}<span class="h">Done here</span> <span class="num">${d.done.length}</span></summary>${wall(c, d.done, d.lives, used, true)}</details>` : ""}`;
+${d.again.length && d.other.length ? `<details class="section"><summary>${CHEV}<span class="h">Used once or not marked</span> <span class="num">${d.other.length}</span></summary>${wall(vc, d.other, d.lives, used, true)}</details>` : ""}
+${d.done.length ? `<details class="section"><summary>${CHEV}<span class="h">Done here</span> <span class="num">${d.done.length}</span></summary>${wall(vc, d.done, d.lives, used, true)}</details>` : ""}`;
 }
 
 function mini(c: Ctx, item: ShelfItem): string {
@@ -889,8 +896,12 @@ function detail(c: Ctx, d: ItemDetail, close: string, boards: readonly Pick<Shel
 <a class="scrim" href="${esc(close)}" tabindex="-1" aria-hidden="true"></a>
 <div class="sheet"><div class="dt">
 <div class="top"><span class="meta">${credit}</span><a class="kit-button" data-style="quiet" href="${esc(close)}" id="close-item">Close</a></div>
-${media(c, item, "detail")}
-${extraFiles.map((f) => `<figure class="item-file">${f.mime.startsWith("video/") ? media(c, { ...item, files: [f] }, "detail") : `<img loading="lazy" src="${esc(fileUrl(c, f.url))}" alt="${esc(t.text)}">`}<figcaption class="meta">Added by ${esc(whoIn(c, f.added_by))}, ${(f.bytes / 1000000).toFixed(1)} MB</figcaption></figure>`).join("")}
+${media(c, item, "detail", d.dims)}
+${extraFiles.map((f) => {
+  const fd = d.dims?.get(f.url);
+  const fSize = fd && fd.width > 0 && fd.height > 0 ? ` width="${fd.width}" height="${fd.height}"` : "";
+  return `<figure class="item-file">${f.mime.startsWith("video/") ? media(c, { ...item, files: [f] }, "detail", d.dims) : `<img loading="lazy" src="${esc(fileUrl(c, f.url))}"${fSize} alt="${esc(t.text)}">`}<figcaption class="meta">Added by ${esc(whoIn(c, f.added_by))}, ${(f.bytes / 1000000).toFixed(1)} MB</figcaption></figure>`;
+}).join("")}
 <div><h2 id="dt-title">${esc(heading)}</h2>${article ? articleCredits(article.contributors, c.owner, saver.by) : c.staleArticle ? STALE_LINE : ""}${item.kind === "page" ? `<p class="src"><a href="${esc(c.base)}/p/${esc(item.id)}?back=${esc(encodeURIComponent(c.back))}">Open the page</a></p>` : ""}${item.url ? `<p class="src">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(hostOf(item.url) || item.url)}</a>` : `<span>${esc(item.url)}</span>`}</p>` : ""}${fromPage}</div>
 ${topics.length ? `<div class="chips-row" aria-label="Tags">${topics.map((x) => `<a class="chip" href="${esc(link(c.base, { view: "all", topic: x }))}">${esc(x)}</a>`).join("")}</div>` : ""}
 ${article || (item.kind === "idea" && item.state === "kept" && item.visibility === "shared") ? `<a href="${esc(c.base)}/publish/${esc(item.id)}">Make public</a>` : ""}

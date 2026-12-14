@@ -1,5 +1,5 @@
 // What the signed-in shelf page shows (spec part 7, the library): every read goes through the store's own calls with
-// the session's actor (recent, search, get, listBoards, boardItems, listProposals, proposalExamples) or through
+// the session's actor (recent, newest, search, get, listBoards, boardItems, listProposals, proposalExamples) or through
 // citations.ts, which reads an item's uses only after the store has shown the item to that actor. Nothing here writes.
 import type { ItemLife, ShelfBoard, ShelfBoardProposal, ShelfItem } from "../../generated/types.ts";
 import { ShelfError, type Actor, type Filters, type Shelf } from "../../store/index.ts";
@@ -13,6 +13,8 @@ const PAGE = 50;
 const WALL_MAX = 200;
 /** Each board's summary reads its newest items for the stack's pictures and its top tags. */
 const SUMMARY_ITEMS = 24;
+/** A project's covers ask which of its items have a picture this many at a time. */
+const VISUAL_SLICE = 60;
 /** Saves by one saver this close together are one run on the trail. */
 const RUN_MS = 60 * 60_000;
 
@@ -71,12 +73,18 @@ export interface TrailEvent {
   usedSince?: number | undefined;
 }
 
+export interface ImageDims {
+  width: number;
+  height: number;
+}
+
 export interface WallData {
   subjects?: ReturnType<Wiki["entries"]>;
   passages?: Map<string, string>;
   items: ShelfItem[];
   total: number;
   lives: Map<string, ItemLife>;
+  dims?: Map<string, ImageDims> | undefined;
   counts: Record<Show, number>;
   topics: Array<[string, number]>;
   projects: string[];
@@ -93,11 +101,13 @@ export interface ProjectData {
   works: Array<{ label: string; ticket?: string | undefined; url?: string | undefined; items: ShelfItem[]; by: string; at: string }>;
   boards: BoardSummary[];
   lives: Map<string, ItemLife>;
+  dims?: Map<string, ImageDims> | undefined;
 }
 
 export interface ItemDetail {
   item: ShelfItem;
   life: ItemLife;
+  dims?: Map<string, ImageDims> | undefined;
   uses: Array<{ work: { ticket?: string; url?: string }; project?: string; note?: string; by: string; at: string }>;
   usesTotal: number;
   /** Its handoffs (spec part 17), newest first. */
@@ -159,24 +169,6 @@ function topTopics(items: ShelfItem[]): Array<[string, number]> {
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-/** Pages through a newest-first read with `until`, up to max items; the boundary item repeats, so ids are de-duplicated. */
-function collect(read: (until?: string) => { items: ShelfItem[]; total: number }, max: number): { items: ShelfItem[]; total: number } {
-  const out: ShelfItem[] = [];
-  const seen = new Set<string>();
-  let until: string | undefined;
-  let total = 0;
-  while (out.length < max) {
-    const r = read(until);
-    total = Math.max(total, r.total);
-    const fresh = r.items.filter((i) => !seen.has(i.id));
-    for (const i of fresh) { seen.add(i.id); out.push(i); }
-    if (!fresh.length || r.items.length < PAGE) break;
-    const last = r.items.at(-1)!;
-    until = last.reference?.at ?? last.createdAt;
-  }
-  return { items: out.slice(0, max), total: until === undefined ? total : Math.max(total, out.length) };
-}
-
 export function lifeShow(item: ShelfItem, life: ItemLife | undefined): Show {
   if (item.state === "suggested") return "new";
   const s = life?.state ?? "unused";
@@ -187,6 +179,8 @@ export class Library {
   private readonly shelf: Shelf;
   private readonly actor: Actor;
   private readonly items = new Map<string, ShelfItem | null>();
+  private readonly fileDims = new Map<string, ImageDims | null>();
+  private readonly itemDims = new Map<string, ImageDims | null>();
   private usesCache: UseRow[] | undefined;
 
   constructor(shelf: Shelf, actor: Actor) {
@@ -235,13 +229,29 @@ export class Library {
       p.works.add(u.ticket!);
       byProject.set(u.project, p);
     }
-    const projectItemIds = [...new Set([...byProject.values()].flatMap((p) => [...p.items]))];
-    const visual = projectItemIds.length ? this.shelf.visualItemIds({ actor: this.actor, ids: projectItemIds }) : new Set<string>();
+    // A project's covers are its first three items with a picture, then the rest in order. Ask which items have one a
+    // slice of every project at a time, in one read per round, only until each project has three or has none left.
+    const visual = new Set<string>();
+    const asked = new Set<string>();
+    const lists = [...byProject].map(([key, p]) => ({ key, list: [...p.items], seen: 0, found: 0 }));
+    for (let open = lists; open.length; open = open.filter((l) => l.seen < l.list.length && l.found < 3)) {
+      const ask = new Set<string>();
+      for (const l of open) for (const id of l.list.slice(l.seen, l.seen + VISUAL_SLICE)) if (!asked.has(id)) ask.add(id);
+      const ids = [...ask];
+      for (const id of ids) asked.add(id);
+      for (let i = 0; i < ids.length; i += 2000) {
+        for (const id of this.shelf.visualItemIds({ actor: this.actor, ids: ids.slice(i, i + 2000) })) visual.add(id);
+      }
+      for (const l of open) {
+        const slice = l.list.slice(l.seen, l.seen + VISUAL_SLICE);
+        l.found += slice.filter((id) => visual.has(id)).length;
+        l.seen += slice.length;
+      }
+    }
     const coverIdsByProject = new Map<string, string[]>();
     const allCoverIds: string[] = [];
-    for (const [key, p] of byProject) {
-      const list = [...p.items];
-      const picked = [...list.filter((id) => visual.has(id)), ...list.filter((id) => !visual.has(id))].slice(0, 3);
+    for (const { key, list, seen } of lists) {
+      const picked = [...list.slice(0, seen).filter((id) => visual.has(id)), ...list.filter((id) => !visual.has(id))].slice(0, 3);
       coverIdsByProject.set(key, picked);
       allCoverIds.push(...picked);
     }
@@ -256,7 +266,41 @@ export class Library {
 
   /** Three items of one state for a stack, those with a picture first. */
   covers(state: "suggested" | "kept"): ShelfItem[] {
-    return coversOf(this.shelf.recent({ actor: this.actor, state: [state], limit: SUMMARY_ITEMS }).items, 3);
+    return coversOf(this.shelf.newest({ actor: this.actor, state: [state], limit: SUMMARY_ITEMS }), 3);
+  }
+
+  /** Batched stored pixel dimensions keyed by local file URL (`/f/<id>`), for layout-stable image cards (APP-113). */
+  private dimsFor(items: readonly ShelfItem[]): Map<string, ImageDims> {
+    const fileIds: string[] = [];
+    const fallbackItems: Array<{ id: string; picUrl: string }> = [];
+    for (const it of items) {
+      if (it.picture?.id) fileIds.push(it.picture.id);
+      for (const f of it.files ?? []) if (f.mime.startsWith("image/")) fileIds.push(f.id);
+      const picUrl = it.picture?.url ?? (it.files ?? []).find((f) => f.mime.startsWith("image/"))?.url;
+      if (picUrl) fallbackItems.push({ id: it.id, picUrl });
+    }
+    const out = new Map<string, ImageDims>();
+    const missingFiles = [...new Set(fileIds)].filter((id) => !this.fileDims.has(id));
+    if (missingFiles.length) {
+      const byFile = this.shelf.fileDimensions(missingFiles);
+      for (const id of missingFiles) this.fileDims.set(id, byFile.get(id) ?? null);
+    }
+    for (const id of fileIds) {
+      const d = this.fileDims.get(id);
+      if (d) out.set(`/f/${id}`, d);
+    }
+    const missingItems = [...new Set(fallbackItems.filter(({ picUrl }) => !out.has(picUrl)).map((x) => x.id))].filter((id) => !this.itemDims.has(id));
+    if (missingItems.length) {
+      const byItem = this.shelf.itemImageDimensions(missingItems);
+      for (const id of missingItems) this.itemDims.set(id, byItem.get(id) ?? null);
+    }
+    for (const { id, picUrl } of fallbackItems) {
+      if (!out.has(picUrl)) {
+        const d = this.itemDims.get(id);
+        if (d) out.set(picUrl, d);
+      }
+    }
+    return out;
   }
 
   /** A board's wall: up to 200 items, their lives, the counts for each filter and the tags of what the filter shows. */
@@ -273,7 +317,7 @@ export class Library {
     if (view.topic) shown = shown.filter((i) => i.classifiers?.topics.includes(view.topic as never));
     const ids = new Set(all.items.map((i) => i.id));
     const projects = [...new Set(this.uses().filter((u) => ids.has(u.itemId) && u.project).map((u) => u.project!))].sort();
-    return { board: all.board, items: shown, total: all.total, lives, counts, topics, projects };
+    return { board: all.board, items: shown, total: all.total, lives, dims: this.dimsFor(shown), counts, topics, projects };
   }
 
   /** Every item, or one state, by search or newest first: the store's own search and recent, 50 at a time. */
@@ -308,7 +352,7 @@ export class Library {
     }
     const subjects = view.q && !view.state && !view.topic && !view.saver && !view.type && !view.source
       ? new Wiki(this.shelf).entries(this.actor, view.q) : [];
-    return { items, total, lives, counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts, passages, subjects };
+    return { items, total, lives, dims: this.dimsFor(items), counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts, passages, subjects };
   }
 
   project(key: string, boards: BoardSummary[]): ProjectData {
@@ -329,7 +373,7 @@ export class Library {
     const boardIds = new Set(items.flatMap((i) => (i.boards ?? []).map((b) => b.id)));
     const state = (i: ShelfItem) => lives.get(i.id)?.state;
     return {
-      key, usedHere, lives,
+      key, usedHere, lives, dims: this.dimsFor(items),
       again: items.filter((i) => state(i) === "resource"),
       done: items.filter((i) => state(i) === "one-off"),
       other: items.filter((i) => state(i) !== "resource" && state(i) !== "one-off"),
@@ -343,7 +387,7 @@ export class Library {
     if (!item) return null;
     const u = itemUses(this.shelf, this.actor, id);
     if (u.notFound || !u.life) return null;
-    return { item, life: u.life, uses: u.uses ?? [], usesTotal: u.total ?? 0 };
+    return { item, life: u.life, dims: this.dimsFor([item]), uses: u.uses ?? [], usesTotal: u.total ?? 0 };
   }
 
   /** The trail: save runs, uses grouped by work and agent, and the janitor's board sets, newest first. */
@@ -352,21 +396,31 @@ export class Library {
     const members = new Map<TrailEvent, Set<string>>();
     const events: TrailEvent[] = [];
     if (only === "" || only === "save") {
-      const saved = collect((until) => this.shelf.recent({ actor: this.actor, since, limit: PAGE, ...(until ? { until } : {}) }), WALL_MAX).items;
-      const usedIds = new Set(this.uses().map((u) => u.itemId));
-      let run: TrailEvent | undefined;
-      for (const item of saved) {
-        const { by, at } = item.reference ?? item.savers[0]!;
-        const last = run?.items.at(-1);
-        if (run && last && run.by === by && Date.parse(last.reference?.at ?? last.savers[0]!.at) - Date.parse(at) <= RUN_MS) {
-          run.items.push(item);
-        } else {
-          run = { kind: "save", at, by, items: [item], forHandles: [] };
-          events.push(run);
+      const runs = (saved: ShelfItem[]) => {
+        const out: TrailEvent[] = [];
+        let run: TrailEvent | undefined;
+        for (const item of saved) {
+          const { by, at } = item.reference ?? item.savers[0]!;
+          const last = run?.items.at(-1);
+          if (run && last && run.by === by && Date.parse(last.reference?.at ?? last.savers[0]!.at) - Date.parse(at) <= RUN_MS) {
+            run.items.push(item);
+          } else {
+            run = { kind: "save", at, by, items: [item], forHandles: [] };
+            out.push(run);
+          }
+          for (const h of item.savers[0]!.for) if (!run.forHandles!.includes(h)) run.forHandles!.push(h);
         }
-        for (const h of item.savers[0]!.for) if (!run.forHandles!.includes(h)) run.forHandles!.push(h);
-      }
-      for (const e of events) e.usedSince = e.items.filter((i) => usedIds.has(i.id)).length;
+        return out;
+      };
+      // One read of the window's newest saves, up to a wall's worth. A preview needs only its first `limit` runs: a
+      // page of them is enough once a run after them has begun (they are whole, and later runs rank below them).
+      const read = (n: number) => this.shelf.newest({ actor: this.actor, since, limit: n });
+      let saved = read(limit < Infinity ? PAGE : WALL_MAX);
+      let saves = runs(saved);
+      if (saved.length === PAGE && limit < Infinity && saves.length <= limit) saves = runs(saved = read(WALL_MAX));
+      const usedIds = new Set(this.uses().map((u) => u.itemId));
+      for (const e of saves) e.usedSince = e.items.filter((i) => usedIds.has(i.id)).length;
+      events.push(...saves);
     }
     if (only === "" || only === "use") {
       const recentUses = this.uses().filter((u) => u.at >= since);

@@ -319,6 +319,36 @@ export class Shelf extends KeyStore {
     return r ? { id: r.id, mime: r.mime, bytes: Number(r.bytes), url: `/f/${r.id}` } : undefined;
   }
 
+  private readDimensions(
+    table: "item_files" | "items",
+    wCol: "width" | "image_width",
+    hCol: "height" | "image_height",
+    ids: readonly string[],
+  ): Map<string, { width: number; height: number }> {
+    const out = new Map<string, { width: number; height: number }>();
+    const unique = [...new Set(ids.filter(Boolean))];
+    let offset = 0;
+    while (offset < unique.length) {
+      const batch = unique.slice(offset, offset + 500);
+      offset += batch.length;
+      const sql = `SELECT id, ${wCol} AS w, ${hCol} AS h FROM ${table} WHERE id IN (${batch.map(() => "?").join(",")}) AND ${wCol} > 0 AND ${hCol} > 0`;
+      for (const r of this.db.prepare(sql).all(...batch) as Array<{ id: string; w: number; h: number }>) {
+        out.set(r.id, { width: Number(r.w), height: Number(r.h) });
+      }
+    }
+    return out;
+  }
+
+  /** Stored positive pixel dimensions keyed by file id, for layout-stable image rendering (APP-113). */
+  fileDimensions(fileIds: readonly string[]): Map<string, { width: number; height: number }> {
+    return this.readDimensions("item_files", "width", "height", fileIds);
+  }
+
+  /** Stored positive pixel dimensions keyed by item id, for layout-stable image rendering (APP-113). */
+  itemImageDimensions(itemIds: readonly string[]): Map<string, { width: number; height: number }> {
+    return this.readDimensions("items", "image_width", "image_height", itemIds);
+  }
+
   // ---------------------------------------------------------------- access
 
   /** Sets (or with level null, removes) one principal's access to a scope. Owner only. */
@@ -940,6 +970,14 @@ export class Shelf extends KeyStore {
     });
   }
 
+  /** The newest items this key may see, newest first, as recent reads them but up to 200 at once and without a total:
+   *  one read for a page's trail or a stack's covers instead of pages of 50, each with its own count. */
+  newest(input: Omit<Filters, "kind"> & { actor: Actor; limit: number }): ShelfItem[] {
+    const { actor, limit, ...filters } = input;
+    return this.call("recent", actor, null, () =>
+      this.newestWithRefs(actor, this.readFilter(actor, filters), this.refFilter(actor, filters), this.limit(limit, 20, 200), false).items);
+  }
+
   /** Word (FTS5 bm25), meaning (cosine over stored vectors) or hybrid (reciprocal rank fusion, k = 60) search. */
   async search(input: SearchInput & { actor: Actor }, scope: "everything" | "context" = "everything", queryVectors?: Map<string, Float32Array>): Promise<SearchResult> {
     const { actor, q, mode = "hybrid", limit, ...filters } = input;
@@ -1479,12 +1517,12 @@ export class Shelf extends KeyStore {
     return order;
   }
 
-  private newestWithRefs(actor: Actor, f: Where, r: PageWhere | null, n: number): { items: ShelfItem[]; total: number } {
-    let total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}`).get(...f.params) as Row).n);
+  private newestWithRefs(actor: Actor, f: Where, r: PageWhere | null, n: number, counted = true): { items: ShelfItem[]; total: number } {
+    let total = counted ? Number((this.db.prepare(`SELECT COUNT(*) AS n FROM items i WHERE ${f.sql}`).get(...f.params) as Row).n) : NaN;
     const its = this.db.prepare(`SELECT i.seq, i.created_at FROM items i WHERE ${f.sql} ORDER BY i.created_at DESC, i.seq DESC LIMIT ?`).all(...f.params, n) as Row[];
     let pgs: Row[] = [];
     if (r) {
-      total += Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p ${r.join} WHERE ${r.sql}`).get(...r.params) as Row).n);
+      if (counted) total += Number((this.db.prepare(`SELECT COUNT(*) AS n FROM pages p ${r.join} WHERE ${r.sql}`).get(...r.params) as Row).n);
       pgs = this.db.prepare(`SELECT p.seq, ref.at AS created_at FROM pages p ${r.join} WHERE ${r.sql} ORDER BY ref.at DESC, p.seq DESC LIMIT ?`).all(...r.params, n) as Row[];
     }
     const order = this.mergeNewest(its, pgs, n);

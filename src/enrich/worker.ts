@@ -16,6 +16,7 @@ export interface LogLine {
   ms: number;
   tokens: { input: number; output: number } | null;
   outcome: "done" | `failed:${ReasonCode}` | `retry:${ReasonCode}` | "error";
+  degraded?: ReasonCode;
 }
 
 export interface WorkerDeps extends FetchDeps {
@@ -90,6 +91,7 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
   const elapsed = () => Math.round(performance.now() - t0);
   let fetched: FetchedMeta | undefined;
   let described: DescribeResult | undefined;
+  let degraded: ReasonCode | undefined;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
@@ -114,10 +116,18 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
         try {
           described = await describe(input, { ...(deps.env ? { env: deps.env } : {}), ...(deps.direct ? { direct: deps.direct } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.effort ? { effort: opts.effort } : {}) });
         } catch (error) {
-          // Preserve fetched metadata when generation is unavailable. Never synthesize a successful fetch.
-          if (!(error instanceof EnrichError) || !fetched || !(pageTitle || fetched.meta.image) ||
-              !(error.code === "model-invalid" || (error.code === "model-error" && attempt === attempts))) throw error;
-          described = metadataOnly(input);
+          // Preserve fetched metadata (or deterministic item text on auth expiry) when generation is unavailable. Never synthesize a successful fetch.
+          if (!(error instanceof EnrichError)) throw error;
+          const hasFetchedMeta = Boolean(fetched && (pageTitle || fetched.meta.image));
+          if (error.code === "model-auth") {
+            if (!hasFetchedMeta && !item.title && !item.text && item.notes.length === 0) throw error;
+            described = metadataOnly(input);
+            degraded = "model-auth";
+          } else if (hasFetchedMeta && (error.code === "model-invalid" || (error.code === "model-error" && attempt === attempts))) {
+            described = metadataOnly(input);
+          } else {
+            throw error;
+          }
         }
         tokens.input += described.tokens.input;
         tokens.output += described.tokens.output;
@@ -141,7 +151,7 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
         ...(fetched?.meta.image ? { image: fetched.meta.image } : {}),
       };
       await deps.store.setEnrichment(item.id, update);
-      log({ id: item.id, ms: elapsed(), tokens, outcome: "done" });
+      log({ id: item.id, ms: elapsed(), tokens, outcome: "done", ...(degraded ? { degraded } : {}) });
       return { id: item.id, outcome: "done", ms: elapsed(), tokens, attempts: attempt };
     } catch (e) {
       if (!(e instanceof EnrichError)) {

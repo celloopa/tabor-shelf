@@ -1,3 +1,4 @@
+import { toolRequest } from "../../mcp-http.ts";
 // The janitor's own reads, before and after the model runs: plain MCP tools/call over HTTP with its key, the same path
 // any agent takes (no direct db access). Reading every kept item in code, rather than leaving the paging to the model,
 // makes the item budget exact and keeps a quiet `file --loop` from calling the model when nothing is unfiled.
@@ -18,12 +19,7 @@ export function shelfClient(base: string, key: ShelfKey, fetchFn: typeof fetch =
   return async (tool, args) => {
     let res: Response;
     try {
-      res = await fetchFn(`${base}/mcp`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${key.reveal()}` },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: tool, arguments: args } }),
-        signal: AbortSignal.timeout(30_000),
-      });
+      res = await fetchFn(`${base}/mcp`, toolRequest(++id, tool, args, key.reveal()));
     } catch (e) {
       throw new ShelfCallError(`can't reach the shelf (${e instanceof Error ? e.name : "network error"})`, "network");
     }

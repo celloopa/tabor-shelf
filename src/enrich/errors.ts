@@ -10,5 +10,5 @@ export class EnrichError extends Error {
   }
 }
 
-/** Codes worth another attempt: the same input can succeed later. A blocked URL or an invalid answer (already retried once) can't. */
+/** Codes worth another attempt: the same input can succeed later. A blocked URL, expired auth, or an invalid answer (already retried once) can't. */
 export const RETRYABLE: ReadonlySet<ReasonCode> = new Set(["fetch-timeout", "model-error", "embed-error"]);
