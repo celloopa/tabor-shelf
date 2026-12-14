@@ -7,7 +7,7 @@ import type { ArticleView } from "../articles.ts";
 import { ago, esc, safeHref, hostOf } from "./html.ts";
 import { renderMarkdown } from "./markdown.ts";
 
-const ASSET_V = "16";
+const ASSET_V = "17";
 
 export type ButtonStyle = "primary" | "secondary" | "quiet";
 

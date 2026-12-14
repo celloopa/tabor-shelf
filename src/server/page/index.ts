@@ -37,7 +37,7 @@ import { esc, safeHref } from "./html.ts";
 import { typedPage, frameDocument, FRAME_CSP, pagePreviews } from "./typed.ts";
 import { layout, reportPage, signinPage } from "./render.ts";
 import { Library, type AllState, type Show, type TrailOnly, type View } from "./library.ts";
-import { libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
+import { libraryPage, panelPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
 import { AgentsReader } from "./agents.ts";
 import type { MentionQueue } from "../../tools/index.ts";
 import { itemUses, migrateCitations, setItemLife } from "../citations.ts";
@@ -533,14 +533,49 @@ export function createPage(deps: PageDeps): Page {
       : said && !said.ok ? said.text : undefined;
     try {
       const lib = new Library(shelf, s.actor);
+      const partial = c.req.header("X-Tabor-Panel") === "1" && (view.kind === "board" || view.kind === "all");
+
+      const common = {
+        mediaBases: [new URL(c.req.url).origin + base, ...(deps.setup?.publicUrl ? [deps.setup.publicUrl] : [])],
+        base, csrf: s.csrf, now: now(), owner: shelf.ownerHandle, back: backOf(c), q: viewQ,
+        status: said?.ok ? said.text : undefined,
+        ticketHref: (t: string) => ticketHref(deps.ticketUrl, t),
+      };
+      const readDetail = (agents: AgentsReader) => {
+        const item = openId ? lib.detail(openId) : null;
+        if (item) item.handoffs = agents.handoffsForItem(item.item.id);
+        return item;
+      };
+      const loadNotes = (ctx: Ctx, open: ReturnType<typeof readDetail>) => {
+        if (open && !ctx.articles?.has(open.item.id)) {
+          ctx.notes = workNotes(shelf, s.actor, open.item.id);
+          ctx.staleArticle = staleArticles(shelf, s.actor, [open.item.id]).has(open.item.id);
+        }
+      };
+      // Only views without a secondary panel when closed. Home restores Lately via the full route.
+      if (partial) {
+        const agents = openId ? AgentsReader.forPanel(shelf, s.actor, common.now, lib, openId)
+          : new AgentsReader(shelf, s.actor, common.now, lib);
+        const open = readDetail(agents);
+        if (!openId || open) {
+          const boards = open || view.kind === "board" ? shelf.boardChoices(s.actor) : [];
+          const panel: Ctx = {
+            ...common,
+            get rail() { return lib.rail(); },
+            agents: open ? agents.handles().map(a => ({ ...a, waiting: 0 })) : [],
+            articles: open && open.item.kind !== "link" ? articleViews(shelf, s.actor, [open.item.id]) : new Map(),
+            pages: pagePreviews(shelf, open?.item.kind === "page" ? [open.item.id] : [], common.mediaBases),
+          };
+          loadNotes(panel, open);
+          const body = panelPage(panel, view, boards, open);
+          if (body) return html(c, body);
+        }
+      }
+      const agents = new AgentsReader(shelf, s.actor, common.now, lib);
       const rail = lib.rail();
-      const agents = new AgentsReader(shelf, s.actor, now(), lib);
       const waiting = agents.waiting();
       const ctx: Ctx = {
-        mediaBases: [new URL(c.req.url).origin + base, ...(deps.setup?.publicUrl ? [deps.setup.publicUrl] : [])],
-        base, csrf: s.csrf, now: now(), owner: shelf.ownerHandle, back: backOf(c), q: viewQ, rail,
-        status: said?.ok ? said.text : undefined,
-        ticketHref: (t) => ticketHref(deps.ticketUrl, t),
+        ...common, rail,
         agents: agents.handles().map((a) => ({ ...a, waiting: waiting.get(a.handle) ?? 0 })),
       };
       const handForm = (to?: string) => ({ to, items: agents.handable(), targets: agents.handTargets() });
@@ -606,8 +641,7 @@ export function createPage(deps: PageDeps): Page {
         if (view.kind === "all") main = { kind: "all", view, data: { items: [], total: 0, lives: new Map(), counts: { all: 0, new: 0, again: 0, unused: 0, done: 0 }, topics: [], projects: [] }, extras: { savers: [], types: [], sources: [] } };
         else { shown = { kind: "home" }; ctx.q = {}; main = homeMain(); }
       }
-      const open = openId ? lib.detail(openId) : null;
-      if (open) open.handoffs = agents.handoffsForItem(open.item.id);
+      const open = readDetail(agents);
       if (openId && !open) notice ??= "That item isn't on the shelf, or isn't one you can open.";
       const cards = main.kind === "all" || main.kind === "board" ? main.data.items
         : main.kind === "agent" ? main.data.found
@@ -635,10 +669,7 @@ export function createPage(deps: PageDeps): Page {
       ];
       const pageIds = [...new Set([...cards, ...(open ? [open.item] : []), ...extraItems].filter((i) => i.kind === "page").map((i) => i.id))];
       ctx.pages = pagePreviews(shelf, pageIds, ctx.mediaBases);
-      if (open && !articles.has(open.item.id)) {
-        ctx.notes = workNotes(shelf, s.actor, open.item.id);
-        ctx.staleArticle = staleArticles(shelf, s.actor, [open.item.id]).has(open.item.id);
-      }
+      loadNotes(ctx, open);
       ctx.notice = notice;
       return html(c, libraryPage(ctx, shown, main, open));
     } catch (err) {

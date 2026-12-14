@@ -357,3 +357,64 @@ test("a refused no-script /visibility, a /file the shelf skips and a /review of 
   const rev = await h.form(s, "/review", { csrf: s.csrf, ids: GONE, action: "keep", back: "/?view=all" });
   assert.equal(rev.headers.get("location"), "/?view=all&said=review-gone");
 });
+
+test("panel navigation returns the same controls, title and classes without rebuilding the wall", async t => {
+  const h = setup();
+  t.after(() => { h.app.shutdown(); h.shelf.close(); });
+  const [first, other] = h.kept(["A <test> & title", "Another card"]);
+  const board = h.board("A & B", [first!, other!]);
+  h.shelf.tag({ actor: h.owner, id: first!, handles: ["researcher"] });
+  recordCitations(h.shelf, h.researcher, { work: { ticket: "APP-2" }, itemIds: [first!] });
+  // A revoked, citation-only author still belongs to the historical team.
+  const author = h.shelf.authenticate(h.shelf.mintKey({ name: "prior", handle: "prior", scopes: ["shelf:read", "shelf:write"] }))!;
+  recordCitations(h.shelf, author, { work: { ticket: "APP-3" }, itemIds: [other!] });
+  h.shelf.revokeKey("prior");
+  const s = await h.session();
+  const headers = { "X-Tabor-Panel": "1" };
+  const parts = (html: string) => [
+    html.match(/<title>.*?<\/title>/s)?.[0],
+    html.match(/<body class="[^"]+"/)?.[0],
+    html.match(/<div class="layout[^"]+"/)?.[0],
+    html.match(/<aside class="side detail".*?<\/aside>/s)?.[0],
+  ];
+  for (const view of ["/?board=" + board.id + "&topic=design", "/?view=all&q=test", "/?view=all&state=kept"]) {
+    for (const suffix of ["&item=" + first, ""]) {
+      const path = view + suffix;
+      const full = await h.html(s, path);
+      const res = await h.req(path, { cookie: s.cookie, headers });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      const panel = await res.text();
+      assert.doesNotMatch(panel, /<main|<article class="card"/);
+      assert.deepEqual(parts(panel), parts(full));
+      if (suffix) {
+        assert.match(panel, /Hand to prior/);
+        assert.match(panel, /APP-2/);
+      }
+    }
+  }
+  assert.match(await (await h.req("/", { cookie: s.cookie, headers })).text(), /<main/);
+  const path = "/?view=all&item=" + first;
+  assert.equal((await h.req(path, { headers })).status, 303);
+  h.shelf.setVisibility({ actor: h.owner, id: first!, visibility: "private" });
+  assert.match(await (await h.req(path, { cookie: s.cookie, headers })).text(), /Private: agents/);
+  h.shelf.revokeKey("owner");
+  assert.equal((await h.req(path, { cookie: s.cookie, headers })).status, 303);
+});
+
+test("a panel filters after the global handoff and citation limits", t => {
+  const h = setup();
+  t.after(() => { h.app.shutdown(); h.shelf.close(); });
+  const [one, two] = h.kept(["First", "Second"]);
+  const actor = h.owner;
+  h.shelf.tag({ actor, id: one!, handles: ["researcher"] });
+  h.shelf.tag({ actor, id: two!, handles: ["writer"] });
+  const newest = h.shelf.handoffs({ actor, limit: 1 })[0]!.itemId;
+  const older = newest === one ? two! : one!;
+  assert.equal(h.shelf.handoffs({ actor, itemId: older, limit: 1 }).length, 1);
+  assert.deepEqual(h.shelf.handoffs({ actor, itemId: older, limit: 1, withinRecent: true }), []);
+  h.shelf.db.prepare(`WITH RECURSIVE n(x) AS (VALUES (1) UNION ALL SELECT x+1 FROM n WHERE x<2001)
+    INSERT INTO citations(id,item_id,work_ticket,work_key,by,key_name,at)
+    SELECT printf('%05d',x), CASE WHEN x=1 THEN ? ELSE ? END, 'APP-'||x, 'APP-'||x, 'researcher', 'researcher', '2026-11-01' FROM n`).run(one!, two!);
+  assert.deepEqual(listUses(h.shelf, actor, { panel: { id: one!, known: ["researcher"] } }), []);
+});

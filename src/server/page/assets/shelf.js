@@ -634,7 +634,7 @@
   function swapSide(url, push) {
     var wasOpen = document.querySelector("aside.side.detail");
     var closedId = wasOpen ? wasOpen.getAttribute("data-id") : null;
-    return fetch(url, { credentials: "same-origin" }).then(function (res) {
+    return fetch(url, { credentials: "same-origin", headers: { "X-Tabor-Panel": "1" } }).then(function (res) {
       if (!res.ok || res.redirected) throw new Error("load");
       return res.text();
     }).then(function (text) {

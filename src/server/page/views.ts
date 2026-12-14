@@ -823,7 +823,7 @@ function lifeReason(c: Ctx, life: ItemLife): string {
   return life.works ? `From its uses: ${plural(life.works, "piece")} of work` : "No work has used it yet";
 }
 
-function detail(c: Ctx, d: ItemDetail, close: string): string {
+function detail(c: Ctx, d: ItemDetail, close: string, boards: readonly Pick<ShelfBoard, "id" | "name">[]): string {
   const item = d.item;
   const t = titleOf(item);
   const href = safeHref(item.url);
@@ -836,7 +836,7 @@ function detail(c: Ctx, d: ItemDetail, close: string): string {
     `<form method="post" action="${esc(c.base)}/life" data-life="${value}">${hidden("csrf", c.csrf)}${hidden("id", item.id)}${hidden("life", value)}${hidden("back", c.back)}<button type="submit" ${control} data-action="life">${esc(label)}</button></form>`;
   const projects = [...new Set(d.uses.map((u) => u.project).filter((p): p is string => !!p))];
   const onBoards = new Set((item.boards ?? []).map((b) => b.id));
-  const addable = c.rail.boards.filter((b) => !onBoards.has(b.board.id));
+  const addable = boards.filter((b) => !onBoards.has(b.id));
   const primary = videoOf(item, c) ?? imageOf(item, c);
   const extraFiles = (item.files ?? []).filter((f) => f !== primary);
   const { article, page, parts, heading } = previewText(c, item, t.text);
@@ -885,7 +885,7 @@ ${d.handoffs && item.kind !== "page" ? itemHanded(c, item, d.handoffs) : ""}
 ${projects.length ? `<section class="blk" aria-labelledby="dt-proj"><h3 id="dt-proj">Brought up in</h3><div class="chips-row">${projects.map((p) => `<a class="chip" href="${esc(projectHref(c, p))}">${esc(p)}</a>`).join("")}</div></section>` : ""}
 ${item.kind === "page" && !item.reference ? "" : `<section class="blk" aria-labelledby="dt-boards" data-action-scope><h3 id="dt-boards">Boards</h3>
 <div class="chips-row" data-boards>${(item.boards ?? []).map((b) => `<a class="chip" href="${esc(boardHref(c, b.id))}">${esc(b.name)}</a>`).join("") || `<span class="meta">Not on a board yet</span>`}</div>
-${addable.length ? `<div class="chips-row addto"><span class="lbl">Add to</span>${addable.map((b) => `<form method="post" action="${esc(c.base)}/file" data-file>${hidden("csrf", c.csrf)}${hidden("id", item.id)}${hidden("board", b.board.id)}${hidden("back", c.back)}<button type="submit" class="chip" data-action="file" data-board-name="${esc(b.board.name)}">${esc(b.board.name)}</button></form>`).join("")}</div>` : ""}
+${addable.length ? `<div class="chips-row addto"><span class="lbl">Add to</span>${addable.map((b) => `<form method="post" action="${esc(c.base)}/file" data-file>${hidden("csrf", c.csrf)}${hidden("id", item.id)}${hidden("board", b.id)}${hidden("back", c.back)}<button type="submit" class="chip" data-action="file" data-board-name="${esc(b.name)}">${esc(b.name)}</button></form>`).join("")}</div>` : ""}
 </section>`}
 ${item.kind === "page" ? "" : `<form method="post" action="${esc(c.base)}/visibility" data-vis data-action-scope>${hidden("csrf", c.csrf)}${hidden("id", item.id)}${hidden("visibility", priv ? "shared" : "private")}${hidden("back", c.back)}${button("secondary", `<span>Private: <b>${priv ? "on" : "off"}</b></span>`, { cls: "toggle", attrs: ` aria-pressed="${priv ? "true" : "false"}" data-action="private"` })}</form>`}
 </div></div></aside>`;
@@ -916,6 +916,21 @@ function keysLegend(body: string): string {
 
 const TITLES: Record<Main["kind"], string> = { home: "Boards", board: "Board", all: "Everything", projects: "Projects", project: "Project", trail: "Trail", janitor: "Janitor", agents: "Agents", handoffs: "Handoffs", agent: "Agent" };
 
+function pageTitle(c: Ctx, title: string, open: ItemDetail | null): string {
+  const name = open && (c.articles?.get(open.item.id)?.title.trim() || titleOf(open.item).text);
+  return `${name ? `${name} · ` : ""}${title} · Tabor shelf`;
+}
+
+/** Same DOM consumed by swapSide, without building a second copy of the wall. */
+export function panelPage(c: Ctx, view: Extract<View, { kind: "board" | "all" }>, boards: Pick<ShelfBoard, "id" | "name">[], open: ItemDetail | null): string | null {
+  const title = view.kind === "board" ? boards.find(b => b.id === view.board)?.name
+    : view.q ? "Search" : STATE_TITLE[view.state];
+  if (!title) return null;
+  const side = open ? detail(c, open, link(c.base, c.q), boards) : "";
+  return layout(pageTitle(c, title, open), `<div class="layout${open ? " has-panel" : ""}">${side}</div>`,
+    { base: c.base, csrf: c.csrf, bodyClass: `page-shelf view-${view.kind}${open ? " item-open" : ""}` });
+}
+
 export function libraryPage(c: Ctx, view: View, main: Main, open: ItemDetail | null): string {
   let body: string;
   let title: string = TITLES[main.kind];
@@ -932,7 +947,7 @@ export function libraryPage(c: Ctx, view: View, main: Main, open: ItemDetail | n
     case "agent": body = agentView(c, main.data, main.hand); title = main.data.week.handle; break;
   }
   const close = link(c.base, c.q);
-  const side = open ? detail(c, open, close) : main.kind === "home" ? lately(c, main.data.lately) : "";
+  const side = open ? detail(c, open, close, c.rail.boards.map(b => b.board)) : main.kind === "home" ? lately(c, main.data.lately) : "";
   const layoutCls = open ? " has-panel" : side ? " has-lately" : "";
   const page = `<a class="skip" href="#main">Skip to the shelf</a>
 ${bar(c, view)}
@@ -947,6 +962,5 @@ ${body}
 ${side}
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-msg"></span>${button("secondary", "Undo", { type: "button", attrs: ` id="undo"` })}</div>`;
-  const openTitle = open ? (c.articles?.get(open.item.id)?.title.trim() || titleOf(open.item).text) : "";
-  return layout(`${openTitle ? `${openTitle} · ` : ""}${title} · Tabor shelf`, page, { base: c.base, csrf: c.csrf, bodyClass: `page-shelf view-${main.kind}${open ? " item-open" : ""}` });
+  return layout(pageTitle(c, title, open), page, { base: c.base, csrf: c.csrf, bodyClass: `page-shelf view-${main.kind}${open ? " item-open" : ""}` });
 }

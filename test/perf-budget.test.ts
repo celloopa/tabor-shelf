@@ -237,6 +237,26 @@ test("APP-159 performance budget: rail, waiting/handles, board wall and HTTP ren
         assert.equal(res.status, 200);
         return res.text();
       });
+      const boardPath = "/?board=" + large.bigBoard.id;
+      const panel = (suffix: string) => countSql(large.shelf, async () => {
+        const res = await pc.req(boardPath + suffix, { cookie: sess.cookie, headers: { "X-Tabor-Panel": "1" } });
+        assert.equal(res.status, 200);
+        return res.text();
+      });
+      const detail = (s: string) => s.match(/<aside class="side detail".*?<\/aside>/s)?.[0];
+      const link = await panel("&item=" + large.itemIds[0]);
+      assert.ok(detail(link.result));
+      assert.equal(detail(link.result), detail(itemReq.result));
+      assert.ok(link.result.length < itemReq.result.length / 5);
+      assert.ok(link.sqlExecs < 80, `open panel sqlExecs=${link.sqlExecs}`);
+      const pageSuffix = "&item=" + large.refPageId;
+      const research = await panel(pageSuffix);
+      assert.ok(detail(research.result));
+      assert.equal(detail(research.result), detail(await (await pc.req(boardPath + pageSuffix, { cookie: sess.cookie })).text()));
+      const close = await panel("");
+      assert.ok(close.result.length < 1024);
+      assert.ok(close.sqlExecs < 15, `close panel sqlExecs=${close.sqlExecs}`);
+      assert.throws(() => large.shelf.boardChoices(large.researcher), ShelfError);
       assert.ok(boardReq.sqlExecs <= 120, `GET /?board sqlExecs=${boardReq.sqlExecs}`);
       assert.ok(boardReq.auditWrites <= 10, `GET /?board auditWrites=${boardReq.auditWrites}`);
       assert.ok(itemReq.sqlExecs <= 140, `GET /?board&item sqlExecs=${itemReq.sqlExecs}`);

@@ -651,18 +651,27 @@ export class Shelf {
    * a handle, with when the handle picked it up (its first pickup at or after the pass). A save that both tags and is
    * for the same handle is one handoff.
    */
-  handoffs(input: { actor: Actor; since?: string; itemId?: string; limit?: number }): StoreHandoff[] {
+  handoffs(input: { actor: Actor; since?: string; itemId?: string; limit?: number; withinRecent?: boolean }): StoreHandoff[] {
     this.requireOwner(input.actor);
     const where: string[] = [];
     const params: SQLInputValue[] = [];
     if (input.since) { where.push("h.at >= ?"); params.push(input.since); }
-    if (input.itemId) { where.push("h.item_id = ?"); params.push(String(input.itemId)); }
     const limit = Math.min(Math.max(Math.trunc(input.limit ?? 2000), 1), 2000);
-    const rows = this.db.prepare(`SELECT * FROM (
+    // A tag contributes at most one row, a save at most one per recipient. If all
+    // fit the global window we can look up just this item without sorting the shelf.
+    const windowFirst = input.itemId && input.withinRecent && Number(this.db.prepare(`
+      SELECT (SELECT count(*) FROM tags) +
+        coalesce((SELECT sum(json_array_length(for_json)) FROM savers WHERE for_json <> '[]'), 0) AS n`).get()!.n) > limit;
+    if (input.itemId && !windowFirst) { where.push("h.item_id = ?"); params.push(input.itemId); }
+    const recent = `SELECT * FROM (
         SELECT 'tag' AS via, i.id AS item_id, g.by AS from_h, g.handle AS to_h, g.at, g.note FROM tags g JOIN items i ON i.seq = g.item_seq WHERE g.by <> g.handle
         UNION ALL
         SELECT 'save', i.id, s.by, f.value, s.at, s.note FROM savers s JOIN items i ON i.seq = s.item_seq, json_each(s.for_json) f WHERE s.for_json <> '[]' AND s.by <> f.value
-      ) h ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY h.at DESC, h.item_id DESC LIMIT ${limit}`).all(...params) as Row[];
+      ) h ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY h.at DESC, h.item_id DESC LIMIT ${limit}`;
+    // A panel must see the same global window as the full page, even for an old item.
+    const rows = (input.itemId && windowFirst
+      ? this.db.prepare(`SELECT * FROM (${recent}) WHERE item_id = ?`).all(...params, input.itemId)
+      : this.db.prepare(recent).all(...params)) as Row[];
     const pickups = new Map<string, string[]>();
     const ids = [...new Set(rows.map((r) => r.item_id as string))];
     for (let i = 0; i < ids.length; i += 500) {
@@ -1750,6 +1759,15 @@ export class Shelf {
   /** Takes items out of one current board (shelf:curate, or the owner). Idempotent; the items themselves are untouched. */
   unfileItems(input: { actor: Actor; board: string; itemIds: string[] }): BoardFiling {
     return this.filing("unfile", input);
+  }
+
+  /** Names for the item panel, in sidebar order. No counts, covers or item reads. */
+  boardChoices(actor: Actor): Pick<ShelfBoard, "id" | "name">[] {
+    return this.call("boards.list", actor, null, () => {
+      this.requireOwner(actor);
+      return this.db.prepare("SELECT id, name FROM boards WHERE archived_at IS NULL ORDER BY generation DESC, position").all()
+        .map(row => ({ id: String(row.id), name: String(row.name) }));
+    });
   }
 
   /** The boards this key may see: the current set in its order, then (owner, includeArchived) earlier sets, newest first. */

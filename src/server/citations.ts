@@ -32,6 +32,7 @@ export function migrateCitations(db: DatabaseSync): void {
       UNIQUE (item_id, work_key, key_name)
     );
     CREATE INDEX IF NOT EXISTS citations_item ON citations (item_id);
+    CREATE INDEX IF NOT EXISTS citations_recent ON citations (at DESC, id DESC);
     CREATE TABLE IF NOT EXISTS item_life (
       item_id TEXT PRIMARY KEY,
       state TEXT NOT NULL CHECK (state IN ('one-off', 'resource')),
@@ -177,13 +178,20 @@ const USE_ROWS_MAX = 2000;
 
 /** The newest citations (at most 2,000) of items this key can see, read through the store, newest first. A project is
  *  narrowed by its ticket prefix; since is an ISO time. */
-export function listUses(shelf: Shelf, actor: Actor, opts: { project?: string; since?: string } = {}): UseRow[] {
+export function listUses(shelf: Shelf, actor: Actor, opts: { project?: string; since?: string; panel?: { id: string; known: string[] } } = {}): UseRow[] {
   const where: string[] = [];
   const params: string[] = [];
   if (opts.project) { where.push("work_ticket LIKE ? ESCAPE '\\'"); params.push(`${opts.project.replace(/[\\%_]/g, "\\$&")}-%`); }
   if (opts.since) { where.push("at >= ?"); params.push(opts.since); }
-  const rows = shelf.db.prepare(`SELECT item_id, work_ticket, work_url, note, by, at FROM citations ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-    ORDER BY at DESC, id DESC LIMIT ${USE_ROWS_MAX}`).all(...params) as Array<{ item_id: string; work_ticket: string | null; work_url: string | null; note: string | null; by: string; at: string }>;
+  // The detail panel needs this item's uses and any handles known only through citations.
+  // Filter *after* the global limit so both paths see the same window and visibility checks.
+  const window = `SELECT item_id, work_ticket, work_url, note, by, at FROM citations ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+    ORDER BY at DESC, id DESC LIMIT ${USE_ROWS_MAX}`;
+  const query = opts.panel
+    ? `SELECT * FROM (${window}) WHERE item_id = ? OR by NOT IN (SELECT value FROM json_each(?))`
+    : window;
+  if (opts.panel) params.push(opts.panel.id, JSON.stringify(opts.panel.known));
+  const rows = shelf.db.prepare(query).all(...params) as Array<{ item_id: string; work_ticket: string | null; work_url: string | null; note: string | null; by: string; at: string }>;
   if (!rows.length) return [];
   const visible = shelf.visibleIdsFor({ actor, ids: [...new Set(rows.map((r) => r.item_id))] });
   return rows.filter((r) => visible.has(r.item_id)).map((r) => ({

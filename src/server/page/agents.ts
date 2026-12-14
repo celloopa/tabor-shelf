@@ -5,7 +5,7 @@
 // its page) keeps only the items that agent could read (the store's readableBy), so private stays private.
 import type { ItemLife, ShelfItem } from "../../generated/types.ts";
 import type { Actor, Shelf, StoreHandoff } from "../../store/index.ts";
-import { itemLives, type UseRow } from "../citations.ts";
+import { itemLives, listUses, type UseRow } from "../citations.ts";
 import { pacificWeekStart } from "../dates.ts";
 
 const DAY = 86_400_000;
@@ -86,6 +86,16 @@ export class AgentsReader {
     this.owner = owner;
     this.now = now;
     this.lib = lib;
+  }
+
+  /** The panel never computes team totals. Keep only citations needed for its item and targets. */
+  static forPanel(shelf: Shelf, owner: Actor, now: number, lib: { get(id: string): ShelfItem | null }, id: string) {
+    const known = shelf.handlesSeen(owner);
+    const uses = listUses(shelf, owner, { panel: { id, known } });
+    const reader = new AgentsReader(shelf, owner, now, { get: key => lib.get(key), uses: () => uses });
+    reader.teamHandles(known);
+    reader.rawHandoffsCache = shelf.handoffs({ actor: owner, itemId: id, withinRecent: true });
+    return reader;
   }
 
   private get(id: string): ShelfItem | null {
@@ -197,9 +207,13 @@ export class AgentsReader {
   /** Every handle at work (savers, taggers, the tagged, saves' for lists, citers, the janitor), without the owner. */
   handles(): { handle: string; janitor: boolean }[] {
     if (this.handlesCache) return this.handlesCache;
+    return this.teamHandles(this.shelf.handlesSeen(this.owner));
+  }
+
+  private teamHandles(known: string[]) {
     const janitors = new Set(this.shelf.listKeys().filter((k) => !k.revokedAt && k.scopes.includes("shelf:curate")).map((k) => k.handle));
     for (const creator of this.shelf.proposalCreators(this.owner, 50)) janitors.add(creator);
-    const all = new Set([...this.shelf.handlesSeen(this.owner), ...this.uses().map((u) => u.by)]);
+    const all = new Set([...known, ...this.uses().map((u) => u.by)]);
     all.delete(this.shelf.ownerHandle);
     this.handlesCache = [...all].sort((a, b) => Number(janitors.has(a)) - Number(janitors.has(b)) || a.localeCompare(b)).map((handle) => ({ handle, janitor: janitors.has(handle) }));
     return this.handlesCache;
