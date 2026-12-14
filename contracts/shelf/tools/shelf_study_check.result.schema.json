@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_study_check.result.schema.json",
+  "title": "ShelfStudyCheckResult",
+  "description": "The study passed local authoring and server ownership checks.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "valid"
+  ],
+  "properties": {
+    "valid": {
+      "const": true
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { practiceLines } from "../store/practice.ts";
 import { matching as matchingBracket, closingParen } from "./page/markdown.ts";
 // Articles (APP-127): a readable article written over one original (a shared kept idea note, a research page or a
 // Markdown report) and the attributed additions made to it. The original is never copied
@@ -13,7 +14,7 @@ import { ShelfError, type Actor, type Shelf } from "../store/index.ts";
 import { isHttpUrl, isPagePreview, pageMediaUrlError } from "../store/page-doc.ts";
 import { ulid } from "../store/ulid.ts";
 import { proseVoice } from "../store/voice.ts";
-import { findingKey } from "./research.ts";
+import { findingKey, positions } from "../store/findings.ts";
 
 type Context = { work: string; finding?: number; version?: number };
 /** An addition as read. finding and version are as written. currentIndex is present only on an addition to a research
@@ -61,6 +62,7 @@ function researchText(answer: string, body: ResearchPageBody): string {
     const s = f.source === undefined ? undefined : sources[f.source];
     if (s) out.push(`   Source: [${f.source}] ${s.title} (${s.url})`);
   });
+  if (body.practice) out.push("", "## Project record", ...practiceLines(body.practice));
   out.push("", "## Unknowns", body.unknowns);
   if (sources.length) out.push("", "## Sources", ...sources.map((s, i) => `[${i}] ${s.title} (${s.url})`));
   if (body.figures?.length) out.push("", "## Figure captions", ...body.figures.map((f) => `- ${f.caption}`));
@@ -428,19 +430,6 @@ export function workNotes(shelf: Shelf, actor: Actor, id: string): (ArticleAddit
 function sharedLink(shelf: Shelf, id: string) {
   const link = shelf.db.prepare("SELECT url FROM items WHERE id=? AND kind='link' AND state='kept' AND visibility='shared'").get(id);
   return link && { kind: "link" as const, text: String(link.url) };
-}
-
-/** Where each finding sits on a research page now, by finding key: its index, or null when two findings share the key
- *  (then neither copy can be told apart). Empty for anything but a research body. */
-function positions(doc: unknown): Map<string, number | null> {
-  const at = new Map<string, number | null>();
-  if (typeof doc !== "string") return at;
-  const body = JSON.parse(doc) as ResearchPageBody;
-  body.findings?.forEach((_, i) => {
-    const k = findingKey(body, i);
-    at.set(k, at.has(k) ? null : i);
-  });
-  return at;
 }
 
 function addition(c: Row, at?: Map<string, number | null>): ArticleAddition & { work: string } {

@@ -148,7 +148,7 @@ legacy bucket files keep their existing location. Restart after migration and re
 Limits are 500 MB per file, 20 GB total (decimal bytes, retained files included; active uploads reserve capacity),
 and 50 upload attempts per key per UTC day. Failed attempts still count; deletion frees space, not daily attempts.
 Signatures identify MP4/MOV/WebM, PNG/JPEG/WebP/GIF. The service streams uploads and computes SHA-256 incrementally,
-and preserves the original bytes. Video validation uses ffprobe and FFmpeg to check duration and decode a preview. Local reads stream through the server with stored MIME, no-store and byte Range (206); both drivers
+with no transcoding or ffprobe. Local reads stream through the server with stored MIME, no-store and byte Range (206); both drivers
 require an owner session or a key allowed to see the item, otherwise 404. Configure your proxy for 500 MB streaming requests and long upload times, without
 whole-body buffering.
 
@@ -174,3 +174,11 @@ FROM item_files f JOIN items i ON i.id=f.item_id
 LEFT JOIN clip_previews p ON p.file_id=f.id
 WHERE f.mime LIKE 'video/%' AND i.state <> 'tossed' GROUP BY 1;
 ```
+
+### Optional public article links
+
+Set `TABOR_SHARE_URL` to a dedicated HTTPS origin with no path, for example `https://read.example.com`. Keep `TABOR_PUBLIC_URL` pointed at your private shelf. The reader uses `TABOR_HOST` and `TABOR_SHARE_PORT` (default 8799). Leave the share URL unset to disable the listener and publication. Private drafts and previews still work.
+
+Route only GET and HEAD on `/s/<token>` to the reader port. Keep the main port private. Disable request URL logging, analytics and caching at every proxy. Do not set domain-wide cookies. Anyone with the link can read or forward the article. Link previews may retain text after revocation. Test with a disposable article from outside your network, revoke it and verify the same link returns 404. Check the main shelf, media and API routes return 404 on the reader.
+
+Protect backups. Restoring an older database could restore a revoked link. Reconcile or clear published snapshots and tokens before reconnecting the reader.

@@ -377,3 +377,42 @@ test("live: a dry-run propose against a local shelf with the machine's Claude lo
   assert.equal(code, 0, out.join(""));
   assert.match(out.join(""), /Dry run: would propose \d+ boards/);
 });
+
+test("janitor wiki groups recurring topics once and leaves every link pending", async t => {
+  const { h, fetchFn } = shelfWithItems(3);
+  t.after(() => h.shelf.close());
+  const r = io(fetchFn, fakeQuery(async () => { throw Error("no model needed"); }, []));
+  const drafts = async () => (await h.call("owner", "shelf_wiki_manage", { action: "review" })).out.drafts;
+  assert.equal(await main(["wiki", "--dry-run"], r.io), 0);
+  assert.equal((await drafts()).length, 0);
+  for (let i = 0; i < 2; i++) assert.equal(await main(["wiki"], r.io), 0, r.err());
+  assert.equal((await drafts()).length, 1);
+  assert.equal((await drafts())[0].links.length, 3);
+  assert.deepEqual((await h.call("reader", "shelf_wiki")).out.pages, []);
+});
+
+test("focused wiki preview needs dry-run and uses only bounded reads", async t => {
+  const { h, ids, fetchFn } = shelfWithItems(15);
+  t.after(() => { h.app.page.shutdown(); h.shelf.close(); });
+  const calls: string[] = [];
+  const r = io(async (url, init) => {
+    const { name } = JSON.parse(String(init?.body)).params;
+    assert.ok(["shelf_recent", "shelf_uses"].includes(name));
+    calls.push(name);
+    return fetchFn(url, init);
+  }, fakeQuery(async () => { throw Error("unexpected model call"); }, []));
+  for (const args of [["wiki", "--focused"], ["wiki", "--with-uses"], ["file", "--focused", "--dry-run"]])
+    assert.equal(await main(args, r.io), 2);
+  assert.equal(calls.length, 0);
+  const cited = await h.call("writer", "shelf_cite", { work: { ticket: "WEB-18" }, itemIds: ids.slice(-2) });
+  assert.equal(cited.isError, false);
+  assert.equal(await main(["wiki", "--focused", "--dry-run", "--with-uses"], r.io), 0, r.err());
+  const result = JSON.parse(r.out());
+  assert.equal(result.submitted, 0);
+  assert.equal(result.uncheckedForProjects, 3);
+  assert.equal(calls.filter(name => name === "shelf_uses").length, 12);
+  assert.deepEqual(result.proposals.map((p: { label: string }) => p.label), ["WEB"]);
+  assert.equal(result.proposals[0].links.length, 2);
+  assert.ok(!r.out().includes(h.keys.janitor!));
+  assert.equal(h.shelf.db.prepare("SELECT count(*) AS n FROM wiki_index").get()!.n, 0);
+});

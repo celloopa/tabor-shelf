@@ -1,0 +1,18 @@
+{
+  "type": "research", "provider": "other", "title": "Rejecting the latest suggestion on a phone",
+  "answer": "Reject latest crosses out the newer wording. The earlier suggestion stays open for review.",
+  "body": {
+    "practice": {
+      "schemaVersion": 1, "format": "walkthrough", "project": "sample-editor", "surface": "manual", "audience": "readers",
+      "decision": {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "version": 1, "selected": "interactive", "finding": 1},
+      "goal": "Reject only the newer edit.", "build": "demo-42", "device": "Chromium phone emulation",
+      "viewport": {"width": 390, "height": 844}, "start": "Two suggestions target one sentence.",
+      "steps": [{"action": "Choose Reject latest.", "expected": "The earlier suggestion stays open.", "observed": "The newer wording is struck through and the earlier suggestion still awaits review.", "finding": 0, "figure": 0}],
+      "result": "passed", "exceptions": ["The test covers the manual sample only."],
+      "followUp": "Check keyboard navigation.", "retest": "Repeat after changing the order of suggestions."
+    },
+    "findings": [{"claim": "The first suggestion survives.", "evidence": "Figure 1 shows the earlier suggestion awaiting review after the later one was rejected."}],
+    "figures": [{"image": "https://images.example.com/review.png", "caption": "Figure 1. Synthetic phone view after rejecting the latest suggestion."}],
+    "unknowns": "Keyboard navigation remains untested."
+  }
+}

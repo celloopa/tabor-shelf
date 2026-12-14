@@ -81,8 +81,8 @@ function pointer(doc: JsonObject, ptr: string): Json {
   let node: Json = doc;
   for (const raw of ptr.replace(/^\//, "").split("/")) {
     const key = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!node || typeof node !== "object" || Array.isArray(node) || !(key in node)) throw new Error(`bundle: no ${ptr}`);
-    node = node[key]!;
+    if (!node || typeof node !== "object" || !Object.hasOwn(node, key)) throw new Error(`bundle: no ${ptr}`);
+    node = (node as JsonObject)[key]!;
   }
   return node;
 }

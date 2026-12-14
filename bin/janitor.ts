@@ -1,3 +1,5 @@
+import { previewFocused } from "../src/agents/janitor/focused-wiki.ts";
+import { proposeTopics } from "../src/agents/janitor/wiki.ts";
 // janitor: the shelf's curator agent (APP-54, spec part 10 addendum), on the Claude Agent SDK.
 //   janitor propose [--dry-run]          read every kept item, propose a fresh board set once (waits for the owner's approval)
 //   janitor file [--dry-run] [--loop]    file kept items that are in no current board; --loop repeats every 2 minutes
@@ -23,6 +25,9 @@ export const HELP = `janitor: sorts the Tabor shelf into boards.
   janitor file [--dry-run] [--loop]    file kept items that are in no current board (--loop: every 2 minutes)
   janitor leftovers                    list the kept items judged to fit no current board, with reasons
   janitor edit [--dry-run]             draft a readable article for every research original that has none
+  janitor wiki [--dry-run]             propose recurring topics for owner review, up to 40 sources per topic
+
+  janitor wiki --focused --dry-run [--with-uses]  preview small groups locally. --with-uses checks up to 12 citation histories.
 
   file skips items already judged to fit no board (until they are 14 days old or a new set is approved), so a quiet
   loop doesn't call the model. --loop prints one JSON line per pass and backs off 1, 5, then 15 minutes on errors.
@@ -64,7 +69,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const err = (s: string) => io.err(`${scrub(s)}\n`);
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { "dry-run": { type: "boolean" }, loop: { type: "boolean" }, debug: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
+    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { focused: { type: "boolean" }, "with-uses": { type: "boolean" }, "dry-run": { type: "boolean" }, loop: { type: "boolean" }, debug: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
   } catch (e) {
     err(`janitor: ${e instanceof Error ? e.message.split("\n")[0] : "bad arguments"} (janitor --help)`);
     return 2;
@@ -74,8 +79,12 @@ export async function main(argv: string[], io: Io): Promise<number> {
     out(HELP);
     return parsed.values.help ? 0 : 2;
   }
-  if (mode !== "propose" && mode !== "file" && mode !== "leftovers" && mode !== "edit") {
+  if (mode !== "wiki" && mode !== "propose" && mode !== "file" && mode !== "leftovers" && mode !== "edit") {
     err(`janitor: unknown mode ${mode.slice(0, 40)} (janitor --help)`);
+    return 2;
+  }
+  if ((parsed.values.focused || parsed.values["with-uses"]) && !(mode === "wiki" && parsed.values.focused && parsed.values["dry-run"])) {
+    err("Use janitor wiki --focused --dry-run with optional --with-uses.");
     return 2;
   }
   if (parsed.values.loop && mode !== "file") {
@@ -99,6 +108,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
       cwd: io.cwd,
     };
     const dryRun = !!parsed.values["dry-run"];
+    if (parsed.values.focused) {
+      out(JSON.stringify(await previewFocused(deps.call, config.maxItems, !!parsed.values["with-uses"])));
+      return 0;
+    }
+    if (mode === "wiki") { out(JSON.stringify(await proposeTopics(deps.call, config.maxItems, dryRun))); return 0; }
     if (mode === "propose") return await runPropose(deps, dryRun);
     if (mode === "leftovers") return await runLeftovers(deps);
     if (mode === "edit") return await runEdit(deps, dryRun);

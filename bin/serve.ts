@@ -36,6 +36,7 @@ import { ItemPictures } from "../src/store/pictures.ts";
 import { createApp } from "../src/server/app.ts";
 import { checkBasePath } from "../src/server/page/index.ts";
 import { migrateCitations } from "../src/server/citations.ts";
+import { createReader } from "../src/server/reader.ts";
 import { shelfEnrichmentStore } from "../src/server/enrich-store.ts";
 import { createShortLinkResolver } from "../src/server/resolve.ts";
 import { miniLmEmbedder } from "../src/store/embed-minilm.ts";
@@ -85,6 +86,7 @@ export function build(env: Record<string, string | undefined> = process.env) {
     commit,
     basePath,
     corsOrigins,
+    shareUrl: env.TABOR_SHARE_URL,
     publicUrl: env.TABOR_PUBLIC_URL,
     ticketUrl: env.TABOR_TICKET_URL,
     resolver: createShortLinkResolver(),
@@ -112,6 +114,7 @@ async function main(): Promise<void> {
     try { path = new URL(env.TABOR_PUBLIC_URL).pathname.replace(/\/+$/, ""); } catch { /* reported below */ }
     if (path !== basePath) log({ kind: "shelf_public_url_mismatch", note: "TABOR_PUBLIC_URL's path should be TABOR_BASE_PATH" });
   }
+  const reader = env.TABOR_SHARE_URL ? serve({ fetch: createReader(shelf.db).fetch, port: Number(env.TABOR_SHARE_PORT ?? 8799), hostname }) : undefined;
   const server = serve({ fetch: app.fetch, port, hostname }, () => {
     log({ kind: "shelf_listening", host: hostname, port, basePath: basePath || "/", publicUrl: env.TABOR_PUBLIC_URL ?? null, version, commit });
   });
@@ -149,6 +152,7 @@ async function main(): Promise<void> {
     // then the server stops taking connections and the store closes. Sessions are in the store, so none is lost.
     const flushed = app.page.shutdown();
     log({ kind: "shelf_shutdown", signal, flushedReviews: flushed });
+    reader?.close();
     stop.abort();
     worker.stop();
     if (picturePass) clearInterval(picturePass);

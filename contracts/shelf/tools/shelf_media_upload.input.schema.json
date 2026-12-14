@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_media_upload.input.schema.json",
+  "title": "ShelfMediaUploadInput",
+  "description": "Upload one PNG, JPEG, WebP or GIF for a study with the saving key. Send standard base64 without a data URL, up to 384000 decoded bytes. Use the returned URL in a figure or cover.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "base64"
+  ],
+  "properties": {
+    "base64": {
+      "description": "One image encoded as standard padded base64, without a data URL prefix.",
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 512000
+    }
+  }
+}

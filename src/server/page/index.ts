@@ -1,3 +1,4 @@
+import { readWiki } from "../wiki.ts";
 import { articleViews, staleArticles, workNotes, type ArticleView } from "../articles.ts";
 // His shelf page (spec part 7, APP-23): server-rendered HTML behind his owner key, mounted in createApp.
 //   GET  /                    the shelf: tabs To review (suggested), Shelf (kept), Tossed; search; filters
@@ -32,14 +33,15 @@ import { ShelfError, type Actor, type Filters, type Shelf } from "../../store/in
 import { callerOf, RateLimit } from "../rate.ts";
 import { PendingReviews, UNDO_MS } from "./pending.ts";
 import { KIT_CSS } from "./kit-css.ts";
-import { safeHref } from "./html.ts";
+import { esc, safeHref } from "./html.ts";
 import { typedPage, frameDocument, FRAME_CSP, pagePreviews } from "./typed.ts";
-import { reportPage, signinPage } from "./render.ts";
+import { layout, reportPage, signinPage } from "./render.ts";
 import { Library, type AllState, type Show, type TrailOnly, type View } from "./library.ts";
-import { detail, libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
+import { libraryPage, TYPE_NAMES, type Ctx, type IntakeChange, type Main, type Q } from "./views.ts";
 import { AgentsReader } from "./agents.ts";
 import type { MentionQueue } from "../../tools/index.ts";
 import { itemUses, migrateCitations, setItemLife } from "../citations.ts";
+import { Sharing } from "./sharing.ts";
 import { newToken, sameToken, Sessions, SESSION_MS, type Session } from "./sessions.ts";
 
 export const COOKIE = "tabor_session";
@@ -59,6 +61,8 @@ import { connectLine, home } from "../../setup/config.ts";
 import { join } from "node:path";
 
 interface PageDeps {
+  shareUrl?: string | undefined;
+  address?: string | undefined;
   setup?: { agentKeyFile: string; storage: string; publicUrl?: string | undefined } | undefined;
   fileOrigin?: string | undefined;
   shelf: Shelf;
@@ -307,10 +311,33 @@ export function createPage(deps: PageDeps): Page {
   };
 
   const sessionOf = (c: Context): Session | null => sessions.get(getCookie(c, COOKIE));
+  app.get(at("/wiki"), c => {
+    const session = sessionOf(c);
+    if (!session) return c.redirect(at("/signin"), 303);
+    const subject = c.req.query("subject");
+    const includeArchives = c.req.query("archive") === "1";
+    const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
+    const url = (id = "", start = 0, archive = includeArchives) =>
+      esc(at("/wiki?") + new URLSearchParams({ subject: id, offset: String(start), archive: archive ? "1" : "0" }));
+    const { pages, sources, next } = readWiki(shelf, session.actor, { ...(subject ? { subject } : {}), includeArchives, offset });
+    const sections = pages.filter(p => !subject || p.id === subject).map(p =>
+      `<section><span class="eyebrow">${esc(p.kind)}</span><h2><a href="${url(p.id)}">${esc(p.name)}</a>${p.archived ? " (archived)" : ""}</h2>${p.links.map(link => {
+        const source = sources.find(s => s.target === link.target)!;
+        const others = pages.filter(other => other.id !== p.id && source.backlinks.includes(other.id));
+        return `<article><h3><a href="${at(source.finding ? "/p/" : "/?item=")}${esc(source.id)}${source.finding ? "#f-" + (source.finding.index + 1) : ""}">${esc(source.title)}</a></h3>
+          <p>${esc(link.reason)}</p>${source.finding ? `<blockquote>${esc(source.finding.claim)}</blockquote>` : ""}
+          ${source.notes.map(n => `<p class="wiki-note"><b>${esc(n.by)}</b> · ${esc(n.text)}</p>`).join("")}
+          ${others.length ? "<p>Also in " + others.map(o => `<a href="${url(o.id)}">${esc(o.name)}</a>`).join(", ") + "</p>" : ""}</article>`;
+      }).join("")}</section>`).join("");
+    return html(c, layout("Wiki", `<main class="report wiki"><nav><a href="${at("/")}">Tabor shelf</a> · <a href="${url()}">All subjects</a> ·
+      <a href="${url("", 0, !includeArchives)}">${includeArchives ? "Hide archived projects" : "Show archived projects"}</a></nav>
+      <h1>Wiki</h1>${sections || "<p>No linked references here yet.</p>"}${next ? `<a href="${url(subject, next)}">More references</a>` : ""}</main>`, { base, bodyClass: "page-report" }));
+  });
   app.get(at("/m/:id"), (c) => {
     const session = sessionOf(c);
     const token = bearerToken(c.req.header("authorization"));
     const actor = session?.actor ?? (token ? shelf.authenticate(token) : null);
+    if (actor && shelf.workers.bound(actor.keyName)) return c.notFound();
     const media = actor ? shelf.getMedia({ actor, id: c.req.param("id")!, ownerSession: !!session }) : null;
     if (!media) return c.body(null, 404, { "cache-control": "no-store" });
     return c.body(Buffer.from(media.bytes), 200, {
@@ -380,6 +407,31 @@ export function createPage(deps: PageDeps): Page {
 
   const pageLimit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json(errBody("too-big", "requests are at most 64 KB"), 413) });
 
+  const sharing = new Sharing(shelf,base,deps.address,deps.shareUrl);
+  for (const path of ["/collect","/publish/:id"]) {
+    app.get(at(path), c => {
+      const s = sessionOf(c);
+      if (!sharing.owner(s)) return c.notFound();
+      const id = c.req.param("id");
+      try { return html(c,id ? sharing.editor(s,id) : sharing.home(s)); }
+      catch (err) { return shelfError(c,err); }
+    });
+    app.post(at(path),bodyLimit({maxSize: 512 * 1024}),async c => {
+      const guard = await guardWrite(c);
+      if (guard instanceof Response) return guard;
+      const {s,fields} = guard;
+      if (!sharing.owner(s)) return c.notFound();
+      try {
+        const id = c.req.param("id");
+        if (!id) return c.redirect(at("/publish/"+sharing.create(s,String(fields.request ?? ""))),303);
+        const preview = await sharing.act(s,id,fields);
+        if (!preview) return c.redirect(at("/publish/"+encodeURIComponent(id)),303);
+        security(c,"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+        return c.html(preview);
+      } catch (err) { return shelfError(c,err); }
+    });
+  }
+
   // ---------------------------------------------------------------- assets
 
   app.get(at("/assets/:font{.+\\.woff2}"), (c) => {
@@ -435,7 +487,7 @@ export function createPage(deps: PageDeps): Page {
     }
     const key = typeof body.fields.key === "string" ? body.fields.key.trim() : "";
     const actor: Actor | null = key ? shelf.authenticate(key) : null;
-    const owner = !!actor && actor.handle === shelf.ownerHandle && actor.scopes.includes("shelf:owner");
+    const owner = !!actor && !shelf.workers.bound(actor.keyName) && actor.handle === shelf.ownerHandle && actor.scopes.includes("shelf:owner");
     if (!owner) {
       log({ kind: "shelf_page", op: "signin", ok: false, reason: actor ? "not-owner" : "unknown-key" });
       return again(actor ? "Only the owner key opens the shelf page." : "That key isn't one the shelf knows.", 403);
@@ -491,25 +543,6 @@ export function createPage(deps: PageDeps): Page {
         ticketHref: (t) => ticketHref(deps.ticketUrl, t),
         agents: agents.handles().map((a) => ({ ...a, waiting: waiting.get(a.handle) ?? 0 })),
       };
-      const readDetail = () => {
-        const open = openId ? lib.detail(openId) : null;
-        if (open) open.handoffs = agents.handoffsForItem(open.item.id);
-        return open;
-      };
-      const loadNotes = (id: string) => {
-        if (ctx.articles?.has(id)) return;
-        ctx.notes = workNotes(shelf, s.actor, id);
-        ctx.staleArticle = staleArticles(shelf, s.actor, [id]).has(id);
-      };
-      if (openId && c.req.header("X-Shelf-Panel") === "detail") {
-        const open = readDetail();
-        if (!open) return html(c, "", 404);
-        const { id, kind } = open.item;
-        ctx.articles = kind === "link" ? new Map() : articleViews(shelf, s.actor, [id]);
-        loadNotes(id);
-        ctx.pages = pagePreviews(shelf, kind === "page" ? [id] : [], ctx.mediaBases);
-        return html(c, detail(ctx, open));
-      }
       const handForm = (to?: string) => ({ to, items: agents.handable(), targets: agents.handTargets() });
       let shown: View = view;
       let main: Main;
@@ -573,8 +606,8 @@ export function createPage(deps: PageDeps): Page {
         if (view.kind === "all") main = { kind: "all", view, data: { items: [], total: 0, lives: new Map(), counts: { all: 0, new: 0, again: 0, unused: 0, done: 0 }, topics: [], projects: [] }, extras: { savers: [], types: [], sources: [] } };
         else { shown = { kind: "home" }; ctx.q = {}; main = homeMain(); }
       }
-      // Full navigations reuse item data fetched while building the wall.
-      const open = readDetail();
+      const open = openId ? lib.detail(openId) : null;
+      if (open) open.handoffs = agents.handoffsForItem(open.item.id);
       if (openId && !open) notice ??= "That item isn't on the shelf, or isn't one you can open.";
       const cards = main.kind === "all" || main.kind === "board" ? main.data.items
         : main.kind === "agent" ? main.data.found
@@ -586,7 +619,11 @@ export function createPage(deps: PageDeps): Page {
         for (const [id, article] of articleViews(shelf, s.actor, ids.slice(i, i + 500))) articles.set(id, article);
       }
       ctx.articles = articles;
+      if (main.kind === "trail" && (main.only === "" || main.only === "save")) {
+        ctx.intakeItems = lib.getMany((main.intake ?? []).filter(x => !x.undone && x.kind !== "idea").map(x => x.itemId));
+      }
       const extraItems: ShelfItem[] = [
+        ...[...(ctx.intakeItems?.values() ?? [])].filter((i): i is ShelfItem => !!i),
         ...rail.boards.flatMap((b) => b.covers),
         ...rail.projects.flatMap((p) => p.covers),
         ...(main.kind === "home" ? [...main.data.newCovers, ...main.data.lately.flatMap((e) => e.items)] : []),
@@ -598,7 +635,10 @@ export function createPage(deps: PageDeps): Page {
       ];
       const pageIds = [...new Set([...cards, ...(open ? [open.item] : []), ...extraItems].filter((i) => i.kind === "page").map((i) => i.id))];
       ctx.pages = pagePreviews(shelf, pageIds, ctx.mediaBases);
-      if (open) loadNotes(open.item.id);
+      if (open && !articles.has(open.item.id)) {
+        ctx.notes = workNotes(shelf, s.actor, open.item.id);
+        ctx.staleArticle = staleArticles(shelf, s.actor, [open.item.id]).has(open.item.id);
+      }
       ctx.notice = notice;
       return html(c, libraryPage(ctx, shown, main, open));
     } catch (err) {
@@ -646,7 +686,7 @@ export function createPage(deps: PageDeps): Page {
     }
     if (!item || item.kind !== "page") return missing();
     const record = shelf.getPage({ actor: s.actor, id });
-    const figures = record?.doc?.type === "research" ? record.doc.body.figures?.map((f) => f.image)
+    const figures = record?.doc?.type === "research" ? [...(record.doc.body.cover ? [record.doc.body.cover.image] : []), ...(record.doc.body.figures ?? []).map(f => f.image)]
       : record?.doc?.type === "concept" && record.doc.body.figure.image ? [record.doc.body.figure.image] : undefined;
     const images = (figures ?? item.images ?? []).map(imageSource).filter((x): x is string => !!x);
     const clip = record?.doc?.type === "concept" ? record.doc.body.figure.clip : undefined;

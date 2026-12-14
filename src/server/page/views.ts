@@ -46,6 +46,7 @@ export interface Ctx {
   articles?: ReadonlyMap<string, ArticleView> | undefined;
   /** Compact previews for page items (APP-160), batch-loaded without N+1. */
   pages?: ReadonlyMap<string, PagePreview> | undefined;
+  intakeItems?: ReadonlyMap<string, ShelfItem | null>;
   /** The open item had a write-up that no longer matches its original (APP-144); no article is shown. */
   staleArticle?: boolean | undefined;
 }
@@ -429,18 +430,7 @@ ${reviewActs(c, item)}
 }
 
 function wall(c: Ctx, items: ShelfItem[], lives: Map<string, ItemLife>, why?: (i: ShelfItem) => string | undefined, tight = false): string {
-  // Keep adjacent cards in reading order. Each group balances its columns independently,
-  // so reviewing one card cannot move a card from the bottom of a large board to the top.
-  const groups: string[] = [];
-  const size = items.length > 24 ? Math.ceil(items.length / Math.ceil(items.length / 16)) : items.length || 1;
-  for (let start = 0; start < items.length; start += size) {
-    const cards = items.slice(start, start + size).map((i) => {
-      const reason = why?.(i);
-      return card(c, i, lives.get(i.id), reason ? { why: reason } : {});
-    });
-    groups.push(`<div class="wall${tight ? " tight" : ""}">${cards.join("\n")}</div>`);
-  }
-  return groups.join("\n");
+  return `<div class="wall${tight ? " tight" : ""}">${items.map((i) => card(c, i, lives.get(i.id), { ...(why?.(i) ? { why: why(i)! } : {}) })).join("\n")}</div>`;
 }
 
 // ---------------------------------------------------------------- stacks
@@ -490,6 +480,8 @@ ${r.projects.length ? `<h2>Projects</h2>${projects}` : ""}
 
 /** Tossed and Connected apps: in the rail on a desktop, beside Sign out at the foot of the page on a phone. */
 const otherPlaces = (c: Ctx) => `<a class="quiet-link" href="${esc(link(c.base, { view: "all", state: "tossed" }))}">Tossed <span class="num" data-count="tossed">${c.rail.counts.tossed}</span></a>
+<a class="quiet-link" href="${esc(c.base)}/wiki">Wiki</a>
+<a class="quiet-link" href="${esc(c.base)}/collect">Collect</a>
 <a class="quiet-link" href="${esc(c.base)}/apps">Connected apps</a>`;
 
 const signOut = (c: Ctx) => `<form method="post" action="${esc(c.base)}/signout">${hidden("csrf", c.csrf)}${button("secondary", "Sign out", { size: "compact" })}</form>`;
@@ -656,7 +648,7 @@ ${button("secondary", "Filter")}${filtering ? `<a class="quiet-link" href="${esc
 </form></details>
 </div>
 ${d.meaningUnavailable ? `<p class="meta">Matching words only right now.</p>` : ""}
-${shown ? wall(c, d.items, d.lives) : `<p class="empty">${empty}</p>`}
+${shown ? wall(c, d.items, d.lives, item => d.passages?.get(item.id)) : `<p class="empty">${empty}</p>`}
 <p class="next" id="next" hidden><a href="${esc(c.back)}">Load the next batch</a></p>`;
 }
 
@@ -724,12 +716,20 @@ const intakeOpen = (changes: IntakeChange[]) => changes.filter((x) => !x.undone)
  *  missing evidence says how to fix it and links the study; an add that can be undone gets Undo. Never a Keep. */
 function intakeRow(c: Ctx, x: IntakeChange): string {
   const study = x.kind === "research" ? `${c.base}/p/${encodeURIComponent(x.itemId)}` : itemHref(c, x.itemId);
+  const item = c.intakeItems?.get(x.itemId);
+  const source = item?.kind === "link" ? hostOf(item.url) : "";
+  const note = item?.savers.find(s => s.by === x.by)?.note?.replace(/^why:\s*/i, "").trim();
+  const fallback = excerpt(note || item?.description || "", 85);
+  const title = x.kind === "link" && /^https?:\/\//i.test(x.title)
+    ? fallback || source || hostOf(x.title) || "Saved link" : x.title;
+  const preview = item && (imageOf(item, c) || videoOf(item, c)?.preview?.poster)
+    ? `<span class="ic-preview" aria-hidden="true">${thumb(c, item, "mini")}</span>` : "";
   const happened = x.needsEvidence ? "Awaiting a figure" : x.undone ? `Added ${INTAKE_KIND[x.kind]}, then undone` : `Added ${INTAKE_KIND[x.kind]}`;
   const evidence = x.needsEvidence && !x.undone
     ? `<p class="ix">Ask ${esc(whoIn(c, x.by))} to add a captioned image showing the finding and republish this study.</p>` : "";
   const undo = x.canUndo && !x.undone && !x.needsEvidence
-    ? `<form method="post" action="${esc(c.base)}/intake/undo">${hidden("csrf", c.csrf)}${hidden("id", x.id)}${hidden("back", c.back)}${button("secondary", "Undo", { size: "compact", attrs: ` aria-label="Undo adding ${esc(x.title)}"` })}</form>` : "";
-  return `<li class="ic${x.undone ? " undone" : ""}" id="ic-${esc(x.id)}" tabindex="-1"><div class="ict"><a class="ct" href="${esc(study)}">${esc(x.title)}</a><p class="meta">${happened} · ${when(x.at, c.now)}</p>${evidence}</div>${undo}</li>`;
+    ? `<form method="post" action="${esc(c.base)}/intake/undo">${hidden("csrf", c.csrf)}${hidden("id", x.id)}${hidden("back", c.back)}${button("secondary", "Undo", { size: "compact", attrs: ` aria-label="Undo adding ${esc(title)}"` })}</form>` : "";
+  return `<li class="ic${x.undone ? " undone" : ""}" id="ic-${esc(x.id)}" tabindex="-1">${preview}<div class="ict"><a class="ct" href="${esc(study)}">${esc(title)}</a><p class="meta">${source && source !== title ? esc(source) + " · " : ""}${happened} · ${when(x.at, c.now)}</p>${evidence}</div>${undo}</li>`;
 }
 
 /** The change report: automated saves grouped by who made them, the newest group first. */
@@ -823,7 +823,7 @@ function lifeReason(c: Ctx, life: ItemLife): string {
   return life.works ? `From its uses: ${plural(life.works, "piece")} of work` : "No work has used it yet";
 }
 
-export function detail(c: Ctx, d: ItemDetail, close = link(c.base, c.q)): string {
+function detail(c: Ctx, d: ItemDetail, close: string): string {
   const item = d.item;
   const t = titleOf(item);
   const href = safeHref(item.url);
@@ -871,6 +871,7 @@ ${media(c, item, "detail")}
 ${extraFiles.map((f) => `<figure class="item-file">${f.mime.startsWith("video/") ? media(c, { ...item, files: [f] }, "detail") : `<img loading="lazy" src="${esc(fileUrl(c, f.url))}" alt="${esc(t.text)}">`}<figcaption class="meta">Added by ${esc(whoIn(c, f.added_by))}, ${(f.bytes / 1000000).toFixed(1)} MB</figcaption></figure>`).join("")}
 <div><h2 id="dt-title">${esc(heading)}</h2>${article ? articleCredits(article.contributors, c.owner, saver.by) : c.staleArticle ? STALE_LINE : ""}${item.kind === "page" ? `<p class="src"><a href="${esc(c.base)}/p/${esc(item.id)}?back=${esc(encodeURIComponent(c.back))}">Open the page</a></p>` : ""}${item.url ? `<p class="src">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(hostOf(item.url) || item.url)}</a>` : `<span>${esc(item.url)}</span>`}</p>` : ""}${fromPage}</div>
 ${topics.length ? `<div class="chips-row" aria-label="Tags">${topics.map((x) => `<a class="chip" href="${esc(link(c.base, { view: "all", topic: x }))}">${esc(x)}</a>`).join("")}</div>` : ""}
+${article || (item.kind === "idea" && item.state === "kept" && item.visibility === "shared") ? `<a href="${esc(c.base)}/publish/${esc(item.id)}">Make public</a>` : ""}
 ${bodyHtml}${article ? "" : additionsHtml(c.notes ?? [], c.owner)}
 ${item.state !== "kept" ? `<div data-action-scope data-state="${esc(item.state)}">${reviewActs(c, item)}</div>` : ""}
 ${item.description && !article ? `<p class="desc">${esc(item.description)}</p>` : ""}

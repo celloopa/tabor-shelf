@@ -50,17 +50,17 @@ test("every schema has its versioned $id, a title and x-schemaVersion, and compi
 });
 
 test("each spec part 3 tool has an input and a result schema, and a scope", () => {
-  const expected = ["shelf_app_revoke", "shelf_article_queue", "shelf_article_save", "shelf_attach", "shelf_board_access", "shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_cite", "shelf_context", "shelf_contribute", "shelf_get", "shelf_keys", "shelf_page_reference", "shelf_page_save", "shelf_pick_up", "shelf_proposal_decide", "shelf_proposals", "shelf_recent", "shelf_review", "shelf_save", "shelf_save_many", "shelf_search", "shelf_set_life", "shelf_set_visibility", "shelf_tag", "shelf_upload_link", "shelf_uses", "shelf_vocabulary"];
+  const expected = ["shelf_app_revoke", "shelf_article_queue", "shelf_article_save", "shelf_attach", "shelf_board_access", "shelf_board_file", "shelf_board_items", "shelf_board_propose", "shelf_board_unfile", "shelf_boards", "shelf_cite", "shelf_context", "shelf_contribute", "shelf_get", "shelf_keys", "shelf_media_upload", "shelf_page_reference", "shelf_page_save", "shelf_pick_up", "shelf_proposal_decide", "shelf_proposals", "shelf_recent", "shelf_review", "shelf_save", "shelf_save_many", "shelf_search", "shelf_set_life", "shelf_set_visibility", "shelf_study_check", "shelf_tag", "shelf_upload_link", "shelf_uses", "shelf_vocabulary", "shelf_wiki", "shelf_wiki_manage", "shelf_wiki_suggest"];
   assert.deepEqual(toolNames(files).sort(), expected);
   for (const name of expected) assert.ok(files.some((f) => f.name === `tools/${name}.result`), `${name} has no result schema`);
   const owner = files.filter((f) => f.schema["x-scope"] === "shelf:owner").map((f) => f.name).sort();
-  assert.deepEqual(owner, ["tools/shelf_app_revoke.input", "tools/shelf_board_access.input", "tools/shelf_keys.input", "tools/shelf_proposal_decide.input", "tools/shelf_review.input", "tools/shelf_set_life.input", "tools/shelf_set_visibility.input"]);
+  assert.deepEqual(owner, ["tools/shelf_app_revoke.input", "tools/shelf_board_access.input", "tools/shelf_keys.input", "tools/shelf_proposal_decide.input", "tools/shelf_review.input", "tools/shelf_set_life.input", "tools/shelf_set_visibility.input", "tools/shelf_wiki_manage.input"]);
   // The janitor's tools (spec part 10): shelf:curate, which the owner also reaches.
   const curate = files.filter((f) => f.schema["x-scope"] === "shelf:curate").map((f) => f.name).sort();
-  assert.deepEqual(curate, ["tools/shelf_article_queue.input", "tools/shelf_article_save.input", "tools/shelf_board_file.input", "tools/shelf_board_propose.input", "tools/shelf_board_unfile.input", "tools/shelf_proposals.input"]);
+  assert.deepEqual(curate, ["tools/shelf_article_queue.input", "tools/shelf_article_save.input", "tools/shelf_board_file.input", "tools/shelf_board_propose.input", "tools/shelf_board_unfile.input", "tools/shelf_proposals.input", "tools/shelf_wiki_suggest.input"]);
   // Pages (APP-72): shelf:page, which the owner and every write key also reach.
   const page = files.filter((f) => f.schema["x-scope"] === "shelf:page").map((f) => f.name).sort();
-  assert.deepEqual(page, ["tools/shelf_page_save.input"]);
+  assert.deepEqual(page, ["tools/shelf_media_upload.input", "tools/shelf_page_save.input", "tools/shelf_study_check.input"]);
 });
 
 test("every good fixture validates", async (t) => {
@@ -187,7 +187,7 @@ test("every result that carries items requires a thirdParty block", () => {
   for (const f of files.filter((x) => /^tools\/.+\.result$/.test(x.name))) {
     // shelf_context carries compact items (title, description, why) rather than item.schema.json; shelf_uses, citers' notes;
     // shelf_article_queue, originals with their additions (APP-130).
-    const carriesItems = JSON.stringify(f.schema).includes("item.schema.json") || ["tools/shelf_context.result", "tools/shelf_uses.result", "tools/shelf_article_queue.result"].includes(f.name);
+    const carriesItems = JSON.stringify(f.schema).includes("item.schema.json") || ["tools/shelf_wiki.result", "tools/shelf_wiki_manage.result", "tools/shelf_context.result", "tools/shelf_uses.result", "tools/shelf_article_queue.result"].includes(f.name);
     assert.equal(((f.schema.required as string[]) ?? []).includes("thirdParty"), carriesItems, f.name);
   }
 });

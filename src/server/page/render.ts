@@ -79,7 +79,7 @@ interface ReportView {
 
 /** A page: an agent's report, its Markdown rendered through markdown.ts' allow-list, under a line saying whose words they are. */
 export function reportPage(v: ReportView): string {
-  const head = `<header class="bar"><a class="brand" href="${esc(v.base)}/">Tabor shelf</a></header>`;
+  const head = `<header class="bar"><a class="brand" href="${esc(v.base)}/">Tabor shelf</a>${v.item && !v.missing ? `<a href="${esc(v.base)}/publish/${esc(v.item.id)}">Make public</a>` : ""}</header>`;
   const item = v.item;
   if (!item || v.missing) {
     return layout("Not found · Tabor shelf", `${head}

@@ -70,6 +70,8 @@ export interface ServerDeps {
   /** The shelf's public address, base path included (TABOR_PUBLIC_URL): a page's link starts with it. Unset, a link
    *  starts with the request's own origin and the base path. */
   publicUrl?: string | undefined;
+  /** Dedicated HTTPS origin of the optional read-only article listener. */
+  shareUrl?: string | undefined;
   /** A ticket's page on the Hive with {key} for the key (TABOR_TICKET_URL), for a page's ticket link; unset, the ticket
    *  shows as text. */
   ticketUrl?: string | undefined;
@@ -159,7 +161,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
   };
 
   // The page and the OAuth routes are made here and mounted last (below): /mcp's 401 names the OAuth metadata.
-  const page = createPage({ setup: deps.setup, shelf: deps.shelf, now, log, basePath, ticketUrl: deps.ticketUrl, mentions: deps.mentions, fileOrigin: files.config ? new URL(files.config.endpoint).origin : undefined });
+  const page = createPage({ shareUrl: deps.shareUrl, address: deps.publicUrl, setup: deps.setup, shelf: deps.shelf, now, log, basePath, ticketUrl: deps.ticketUrl, mentions: deps.mentions, fileOrigin: files.config ? new URL(files.config.endpoint).origin : undefined });
   const oauth = createOAuth({ shelf: deps.shelf, page, basePath, publicUrl: deps.publicUrl, now, log, documentFetch: deps.oauthFetch });
 
   /** The caller's actor, or a 401/429 response. A refused request is logged without its key. With `plain`, the
@@ -184,6 +186,8 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
       if (plain) return c.text(token ? "Couldn't save: the key was not accepted" : "Couldn't save: no key was sent", 401);
       return c.json(errBody("unauthorized", token ? "unknown or revoked key" : "send Authorization: Bearer <key>"), 401);
     }
+    if (!mcp && !deps.shelf.workers.rest(actor.keyName, c.req.path.slice(basePath.length), c.req.method))
+      return c.json(errBody("forbidden", "outside worker role"), 403);
     if (!limiter.take(actor.keyName)) {
       refused(c, 429, "bearer-ok");
       c.header("retry-after", "60");
@@ -392,6 +396,7 @@ export function createApp(deps: ServerDeps): Hono & { page: Page } {
       const session = page.sessions.get(getCookie(c, COOKIE));
       const token = bearerToken(c.req.header("authorization"));
       const actor = session?.actor ?? (token ? deps.shelf.authenticate(token) : null);
+      if (actor && deps.shelf.workers.bound(actor.keyName)) return c.notFound();
       if (c.req.param("suffix")) {
         if (c.req.param("suffix") !== "poster") return c.notFound();
         const jpeg = files.poster(actor, c.req.param("id"));

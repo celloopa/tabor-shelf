@@ -1,0 +1,23 @@
+{
+  "type": "research", "provider": "other", "title": "Trying a suggested edit in the manual",
+  "answer": "The interactive example lets a reader reject one suggestion without changing a real document.",
+  "body": {
+    "practice": {
+      "schemaVersion": 1, "format": "case-study", "project": "sample-editor", "surface": "manual", "audience": "readers",
+      "problem": "Readers need to know which suggestion a rejection affects.",
+      "constraints": "Use a fictional sentence and leave the reader’s files alone.",
+      "options": [
+        {"id": "static", "name": "Written instructions", "reason": "Readers could see the action but could not try it.", "finding": 0, "figure": 0},
+        {"id": "interactive", "name": "Editable sample", "reason": "Readers could compare both suggestions after rejecting one.", "finding": 1, "figure": 0}
+      ],
+      "selected": "interactive", "status": "shipped", "build": "demo-42", "implementation": 2
+    },
+    "findings": [
+      {"claim": "The instructions list both suggestions.", "evidence": "Figure 1 shows the static version on the left without a working button."},
+      {"claim": "The sample has a Reject latest button.", "evidence": "Figure 1 shows two suggestions and the button on the right."},
+      {"claim": "The sample ships in the demo manual.", "evidence": "The demo-42 fixture includes the interactive example in the manual."}
+    ],
+    "figures": [{"image": "https://images.example.com/options.png", "caption": "Figure 1. Synthetic comparison of the instructions and working sample."}],
+    "unknowns": "The demo does not establish how often readers use the example."
+  }
+}

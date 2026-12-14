@@ -326,3 +326,18 @@ test("bin: --once prints the summary, --measure the cost card, and no store mean
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a provider outage still indexes the fetched screen title and queues its preview after retries", async () => {
+  const store = new MemoryStore([{ ...linkItem("screen"), url: "https://mobbin.com/screens/fixture" }]);
+  const direct = fakeModel(new ModelFailure("error", "busy")).direct;
+  const fetch: FetchLike = async () => new Response('<title>Studio Web Screen | Mobbin — Demo</title><meta property="og:image" content="https://example.org/demo.png">');
+  const { d, logs } = deps(store, { fetch, direct });
+  await runOnce(d);
+  assert.deepEqual(logs.map(l => l.outcome), ["retry:model-error", "retry:model-error", "done"]);
+  const result = store.writes[0]!.update;
+  assert.ok(result.state === "done");
+  assert.equal(result.image, "https://example.org/demo.png");
+  assert.equal(result.model, "metadata");
+  assert.equal(result.title, "Studio · Web screen");
+  assert.ok(store.items.get("screen")?.vector);
+});

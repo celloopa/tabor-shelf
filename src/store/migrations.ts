@@ -567,6 +567,48 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 18,
+    name: "search additions and source names (APP-183)",
+    sql: `
+      CREATE VIRTUAL TABLE additions_fts USING fts5(contribution_id UNINDEXED, text, tokenize='unicode61 remove_diacritics 2');
+      INSERT INTO additions_fts SELECT id, text FROM article_contributions;
+      CREATE TRIGGER index_addition AFTER INSERT ON article_contributions
+        BEGIN INSERT INTO additions_fts VALUES (NEW.id, NEW.text); END;
+
+      CREATE VIRTUAL TABLE items_names USING fts5(name, tokenize='trigram');
+      INSERT INTO items_names(rowid,name) SELECT seq, ' ' || coalesce(title,'') || ' ' || coalesce(host,'') || ' ' FROM items;
+      CREATE TRIGGER items_name_add AFTER INSERT ON items
+        BEGIN INSERT INTO items_names(rowid,name) VALUES (NEW.seq, ' ' || coalesce(NEW.title,'') || ' ' || coalesce(NEW.host,'') || ' '); END;
+      CREATE TRIGGER items_name_change AFTER UPDATE OF title,host ON items
+        BEGIN UPDATE items_names SET name=' ' || coalesce(NEW.title,'') || ' ' || coalesce(NEW.host,'') || ' ' WHERE rowid=NEW.seq; END;
+      CREATE TRIGGER items_name_remove AFTER DELETE ON items
+        BEGIN DELETE FROM items_names WHERE rowid=OLD.seq; END;
+
+      CREATE VIRTUAL TABLE pages_names USING fts5(name, tokenize='trigram');
+      INSERT INTO pages_names(rowid,name) SELECT seq, ' ' || coalesce(title,'') || ' ' || coalesce(ticket,'') || ' ' FROM pages;
+      CREATE TRIGGER pages_name_add AFTER INSERT ON pages
+        BEGIN INSERT INTO pages_names(rowid,name) VALUES (NEW.seq, ' ' || coalesce(NEW.title,'') || ' ' || coalesce(NEW.ticket,'') || ' '); END;
+      CREATE TRIGGER pages_name_change AFTER UPDATE OF title,ticket ON pages
+        BEGIN UPDATE pages_names SET name=' ' || coalesce(NEW.title,'') || ' ' || coalesce(NEW.ticket,'') || ' ' WHERE rowid=NEW.seq; END;
+      CREATE TRIGGER pages_name_remove AFTER DELETE ON pages
+        BEGIN DELETE FROM pages_names WHERE rowid=OLD.seq; END;
+    `,
+  },
+  {
+    version: 19,
+    name: "reviewed subject links and drafts (APP-179)",
+    sql: `CREATE TABLE wiki_index (id INTEGER PRIMARY KEY CHECK(id=1), doc TEXT NOT NULL);`,
+  },
+  {
+    version: 20,
+    name: "owner drafts and frozen public articles",
+    sql: `CREATE TABLE publications (
+      id TEXT PRIMARY KEY, request TEXT NOT NULL, draft TEXT NOT NULL, nonce TEXT NOT NULL,
+      review TEXT, token TEXT UNIQUE, published TEXT,
+      CHECK ((token IS NULL) = (published IS NULL))
+    );`,
+  },
 ];
 
 /** Applies every migration not yet applied. Returns the versions it applied (empty when up to date). Each is stamped with

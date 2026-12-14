@@ -1,8 +1,9 @@
+import { evidenceRevision } from "./handoff.ts";
 // A typed research page read as data (APP-118): its findings with their evidence and sources, the unknowns, figure
 // captions and the page's version, for shelf_get and for citing one finding exactly. Read only through the store's
 // page filter (Shelf.getPage), so a page-only key reads its own pages, a summary-only key none, a revoked key nothing.
 // Never a prototype bundle; never in a list, a summary, search or context.
-import { createHash } from "node:crypto";
+export { findingKey } from "../store/findings.ts";
 import type { ResearchPageBody, ShelfResearch } from "../generated/types.ts";
 import { ShelfError, type Actor, type Shelf } from "../store/index.ts";
 
@@ -17,13 +18,6 @@ export function currentPage(shelf: Shelf, actor: Actor, id: string): CurrentPage
   const page = shelf.getPage({ actor, id });
   if (!page) return null;
   return { version: page.version, body: page.type === "research" && page.doc?.type === "research" ? page.doc.body : null };
-}
-
-/** A finding's identity across versions: its claim, evidence and source URL, never its position. */
-export function findingKey(body: ResearchPageBody, index: number): string {
-  const f = body.findings[index]!;
-  const url = f.source !== undefined ? body.sources?.[f.source]?.url ?? null : null;
-  return createHash("sha256").update(JSON.stringify([f.claim, f.evidence, url])).digest("hex").slice(0, 32);
 }
 
 /** shelf_get's research block, or null for anything but a readable research page. With finding, only that finding and
@@ -44,9 +38,12 @@ export function readResearch(shelf: Shelf, actor: Actor, id: string, finding?: n
   return {
     version: page.version,
     findingCount: b.findings.length,
+    ...(b.practice && finding === undefined ? { practice: b.practice, revision: evidenceRevision(shelf, actor, id, page.version) } : {}),
     findings: findings as ShelfResearch["findings"],
     unknowns: b.unknowns,
     sources,
-    figures: (b.figures ?? []).map((f) => ({ image: f.image, caption: f.caption })),
+    ...(b.cover ? { cover: b.cover } : {}),
+    ...(b.embedHtml ? { hasEmbed: true } : {}),
+    figures: b.figures ?? [],
   };
 }

@@ -9,7 +9,7 @@ const ITEM_FIELDS = ["title", "description", "classifiers.why", "digest.data.hoo
 export const PAGE_FIELDS = ["body"] as const;
 
 /** A research page's structured words in shelf_get (APP-118): the saving agent's, data like the body. */
-export const RESEARCH_FIELDS = ["research.findings.claim", "research.findings.evidence", "research.unknowns", "research.sources.title", "research.sources.url", "research.figures.caption", "research.figures.image"] as const;
+export const RESEARCH_FIELDS = ["research.findings.claim", "research.findings.evidence", "research.unknowns", "research.sources.title", "research.sources.url", "research.figures.caption", "research.figures.image", "research.figures.createdWith", "research.cover.caption", "research.cover.image", "research.cover.createdWith"] as const;
 
 /** An article source's words (APP-130): the original's title and text, and each addition's text and work link. */
 export const ARTICLE_FIELDS = ["title", "text", "additions.text", "additions.work"] as const;

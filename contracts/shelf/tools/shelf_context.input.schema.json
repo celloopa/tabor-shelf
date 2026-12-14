@@ -33,6 +33,27 @@
       "type": "boolean",
       "default": false,
       "description": "Include versioned hook, beats and transcript with provenance and thirdParty markings. Omit for the compact taste pack."
+    },
+    "profile": {
+      "enum": [
+        "ui-walk"
+      ],
+      "description": "Use the versioned walkthrough evidence budget and return calibration counts."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Only sources linked to this active subject ID, name or alias."
+    },
+    "subjectKind": {
+      "enum": [
+        "project",
+        "area",
+        "company",
+        "concept"
+      ],
+      "description": "Only sources linked to this kind of active subject."
     }
   }
 }

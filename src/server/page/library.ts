@@ -70,6 +70,7 @@ export interface TrailEvent {
 }
 
 export interface WallData {
+  passages?: Map<string, string>;
   items: ShelfItem[];
   total: number;
   lives: Map<string, ItemLife>;
@@ -273,9 +274,11 @@ export class Library {
     const states = view.state ? [view.state] : (["suggested", "kept"] as const);
     let items: ShelfItem[];
     let total: number;
+    const passages = new Map<string, string>();
     let meaningUnavailable = false;
     if (view.q) {
       const r = await this.shelf.search({ actor: this.actor, q: view.q, mode: "hybrid", limit: PAGE, ...filters, state: states });
+      for (const h of r.hits) if (h.evidence && h.snippet) passages.set(h.item.id, h.snippet);
       items = r.hits.map((h) => h.item);
       total = r.total;
       meaningUnavailable = !!r.meaningUnavailable;
@@ -296,7 +299,7 @@ export class Library {
         if (!(err instanceof ShelfError) || err.code === "forbidden") throw err;
       }
     }
-    return { items, total, lives, counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts };
+    return { items, total, lives, counts, topics: topTopics(items), projects: [], meaningUnavailable, stateCounts, passages };
   }
 
   project(key: string, boards: BoardSummary[]): ProjectData {

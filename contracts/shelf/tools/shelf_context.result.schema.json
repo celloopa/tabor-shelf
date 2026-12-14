@@ -32,6 +32,11 @@
           "kind": {
             "$ref": "../common.schema.json#/$defs/kind"
           },
+          "passage": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "Matching excerpt or possible name match. Verify against the current source before use."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -95,6 +100,32 @@
     },
     "thirdParty": {
       "$ref": "../common.schema.json#/$defs/thirdParty"
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policyVersion": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "limited": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "policyVersion",
+        "bytes",
+        "expanded",
+        "limited"
+      ]
     }
   }
 }

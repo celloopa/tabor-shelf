@@ -174,3 +174,8 @@ details:not([open]) > .article-toggle .when-open,details[open] > .article-toggle
    and its answer reads as plain serif text rather than the pull-quote. */
 .stale-note { margin:0 0 var(--kit-space-12); font:400 .875rem/1.45 "National Park",var(--kit-font-ui); color:var(--kit-text-muted); }
 .answer.stale-answer { font:400 1.0625rem/1.5 var(--font-serif); border-left:0; padding:0; max-width:58ch; }
+
+.study-embed { overflow-x: auto; margin-block: 16px; overflow-wrap: anywhere; }
+.study-embed summary { cursor: pointer; font-weight: 700; }
+.study-embed table { width: 100%; border-collapse: collapse; }
+.study-embed td, .study-embed th { text-align: start; padding: 8px; border-bottom: 1px solid var(--kit-border-default); }

@@ -208,3 +208,27 @@ test("pending study stays actionable beyond a week, without a zero-save headline
     t.close();
   }
 });
+
+test("Trail names opaque links from the save note and shows only a local thumbnail once available", async () => {
+  const t = setup(null, true);
+  try {
+    const url = "https://example.com/screens/14f6e94e-839a-4ef6-a34e-47bba21cf995";
+    const save = await t.h.call("researcher", "shelf_save", { url, note: "why: Trim & preview" });
+    const first = report((await t.get("/?view=trail")).text);
+    assert.match(first, /Trim &amp; preview/);
+    assert.doesNotMatch(first, /14f6e94e|ic-preview/);
+    const getMany = t.h.shelf.getMany.bind(t.h.shelf);
+    t.h.shelf.getMany = input => {
+      const found = getMany(input);
+      const item = found.get(save.out.item.id);
+      if (item) Object.assign(item, { picture: { url: "/f/" + ulid(888) } });
+      return found;
+    };
+    const after = report((await t.get("/?view=trail&only=save")).text);
+    assert.ok(after.includes('src="/shelf/f/' + ulid(888) + '"'));
+    assert.doesNotMatch(after, /src="https?:/);
+    assert.match(after, /Undo adding Trim &amp; preview/);
+  } finally {
+    t.close();
+  }
+});

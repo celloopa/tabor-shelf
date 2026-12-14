@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_wiki_manage.result.schema.json",
+  "title": "ShelfWikiManageResult",
+  "description": "Wiki operation result.",
+  "x-schemaVersion": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S"
+    },
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "maxItems": 500
+    },
+    "pending": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "maxItems": 500
+    },
+    "thirdParty": {
+      "$ref": "../common.schema.json#/$defs/thirdParty"
+    }
+  },
+  "required": [
+    "ok",
+    "thirdParty"
+  ]
+}

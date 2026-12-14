@@ -122,6 +122,7 @@ function contextLines(it: any): string[] {
   if (it.why) lines.push(`  why: ${clean(it.why, 200)}`);
   const meta = [it.topics?.length && `topics ${it.topics.join(", ")}`, it.savedBy?.length && `saved by ${it.savedBy.join(", ")}`].filter(Boolean).join(" · ");
   if (meta) lines.push(`  ${meta}`);
+  if (it.passage) lines.push(`  ${clean(it.passage, 400)}`);
   for (const n of it.celloNotes ?? []) lines.push(`  owner: ${clean(n, 200)}`);
   return lines;
 }

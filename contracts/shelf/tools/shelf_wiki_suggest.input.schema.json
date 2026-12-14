@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_wiki_suggest.input.schema.json",
+  "title": "ShelfWikiSuggestInput",
+  "description": "Propose a link by exact label or a new subject from two distinct sources. For a research finding send its zero-based index and current version. Owner review required.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:curate",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "\\S",
+      "description": "Exact known subject or proposed name."
+    },
+    "kind": {
+      "enum": [
+        "company",
+        "concept"
+      ],
+      "description": "Type of subject."
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "../common.schema.json#/$defs/ulid"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "source",
+          "reason"
+        ],
+        "dependentRequired": {
+          "index": [
+            "version"
+          ],
+          "version": [
+            "index"
+          ]
+        }
+      },
+      "maxItems": 40,
+      "minItems": 1,
+      "description": "Each source needs a reason. Research links also need index and version."
+    }
+  },
+  "required": [
+    "label",
+    "kind",
+    "links"
+  ]
+}

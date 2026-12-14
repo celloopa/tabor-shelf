@@ -1,3 +1,4 @@
+import { practiceError } from "./practice.ts";
 import { decodeEntities } from "./media.ts";
 // Worker words are data. Only the prototype bundle is executable, in its isolated frame.
 import { readFileSync } from "node:fs";
@@ -201,6 +202,14 @@ export function pageDocError(value: unknown): string | null {
     if (!options.some((o) => o.name === doc.body.verdict.winner)) return "verdict/winner: must name an option";
   }
   if (doc.type === "research") {
+    const issue = practiceError(doc.body);
+    if (issue) return "body/practice: " + issue;
+    if (doc.body.embedHtml && !studyEmbed(doc.body.embedHtml)) return "body/embedHtml: use balanced, supported tags without attributes";
+    if (doc.body.cover) {
+      const err = pageMediaUrlError(doc.body.cover.image, "image", true);
+      if (err) return "body/cover/image: " + err;
+      if (doc.body.figures?.some(f => f.image === doc.body.cover!.image)) return "body/cover/image: use a distinct cover";
+    }
     for (const [i, s] of (doc.body.sources ?? []).entries()) {
       if (!isHttpUrl(s.url)) return `body/sources/${i}/url: must be a valid http(s) URL without credentials`;
     }
@@ -230,7 +239,7 @@ export function pageDocError(value: unknown): string | null {
 
 /** Counts occurrences, including repeats. Bundle images also count, with duplicates conservatively counted. */
 export function pageImages(doc: WorkerPage): string[] {
-  if (doc.type === "research") return (doc.body.figures ?? []).map((f) => f.image);
+  if (doc.type === "research") return [...(doc.body.cover ? [doc.body.cover.image] : []), ...(doc.body.figures ?? []).map((f) => f.image)];
   if (doc.type === "concept") return typeof doc.body.figure.image === "string" ? [doc.body.figure.image] : [];
   if (doc.type === "prototype") return [...doc.body.bundle.matchAll(/<img\b/gi)].map(() => "bundle-image");
   return [];
@@ -249,4 +258,30 @@ export interface PageRecord {
   publishedAt: string;
   updatedAt: string;
   visibility: PageSummary["visibility"];
+}
+
+// Research embeds are native disclosure panels, tables and text. Rebuild only known tags.
+// No attributes, executable markup, URLs, raw entities or document-level elements.
+export function studyEmbed(html: string): string | null {
+  const stack: string[] = [];
+  let out = "";
+  for (const part of html.split(/(<[^<]*?>)/)) {
+    if (!part.startsWith("<")) {
+      if (part.includes("<")) return null;
+      out += part.replaceAll("&", "&amp;").replaceAll(">", "&gt;");
+      continue;
+    }
+    const match = /^<(\/?)(details|summary|p|strong|em|code|ul|ol|li|table|thead|tbody|tr|th|td)>$/.exec(part);
+    if (!match) return null;
+    const tag = match[2]!;
+    if (match[1]) {
+      if (stack.pop() !== tag) return null;
+      out += "</" + tag + ">";
+    } else {
+      if (stack.length >= 12) return null;
+      stack.push(tag);
+      out += "<" + tag + ">";
+    }
+  }
+  return stack.length || !out.includes("<") ? null : out;
 }

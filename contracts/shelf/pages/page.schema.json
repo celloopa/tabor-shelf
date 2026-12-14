@@ -251,10 +251,53 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "Worker text rendered as escaped content; the store also rejects whitespace-only strings."
+              },
+              "createdWith": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Image maker, such as local, gemini or codex. Independent of the writer."
               }
             }
           },
           "maxItems": 3
+        },
+        "cover": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "image",
+            "caption",
+            "createdWith"
+          ],
+          "properties": {
+            "image": {
+              "type": "string",
+              "minLength": 1,
+              "description": "An HTTPS URL or bucket locator for a figure. The renderer displays a link until it can resolve a bucket locator.",
+              "maxLength": 2048,
+              "pattern": "^(https://|bucket://)"
+            },
+            "caption": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Worker text rendered as escaped content; the store also rejects whitespace-only strings."
+            },
+            "createdWith": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$",
+              "description": "Image maker, such as local, gemini or codex. Independent of the writer."
+            }
+          },
+          "description": "Optional illustrative cover. Never substitutes for a cited evidence figure."
+        },
+        "embedHtml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "Optional inline HTML with balanced, attribute-free details, summary, p, strong, em, code, ul, ol, li, table, thead, tbody, tr, th and td elements. No scripts, links or network loads."
+        },
+        "practice": {
+          "$ref": "#/$defs/practice"
         }
       }
     },
@@ -458,6 +501,296 @@
           "maxLength": 2000000
         }
       }
+    },
+    "practice": {
+      "title": "PracticeRecord",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "project": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "audience": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "format": {
+              "const": "case-study"
+            },
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "constraints": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "finding": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "figure": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "reason",
+                  "finding",
+                  "figure"
+                ]
+              },
+              "minItems": 2,
+              "maxItems": 20
+            },
+            "status": {
+              "enum": [
+                "proposed",
+                "chosen",
+                "shipped",
+                "verified"
+              ]
+            },
+            "selected": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "build": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "implementation": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "outcome": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "project",
+            "surface",
+            "audience",
+            "format",
+            "problem",
+            "constraints",
+            "options",
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "project": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "audience": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "format": {
+              "const": "walkthrough"
+            },
+            "decision": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "../common.schema.json#/$defs/ulid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "selected": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                },
+                "finding": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "selected",
+                "finding"
+              ]
+            },
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "build": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "device": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "viewport": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            },
+            "start": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "observed": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "finding": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "figure": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "action",
+                  "expected",
+                  "observed",
+                  "finding",
+                  "figure"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 24
+            },
+            "result": {
+              "enum": [
+                "passed",
+                "blocked",
+                "failed"
+              ]
+            },
+            "exceptions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "minItems": 0,
+              "maxItems": 10
+            },
+            "followUp": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "retest": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "project",
+            "surface",
+            "audience",
+            "format",
+            "decision",
+            "goal",
+            "build",
+            "device",
+            "viewport",
+            "start",
+            "steps",
+            "result",
+            "exceptions",
+            "followUp",
+            "retest"
+          ]
+        }
+      ]
     }
   }
 }

@@ -193,6 +193,97 @@ export type WorkerPage =
  * The provider label displayed with a page or comparison option.
  */
 export type PageProvider = "claude" | "codex" | "gemini" | "grok" | "other";
+export type PracticeRecord =
+  | {
+      schemaVersion: 1;
+      project: string;
+      surface: string;
+      audience: string;
+      format: "case-study";
+      problem: string;
+      constraints: string;
+      /**
+       * @minItems 2
+       * @maxItems 20
+       */
+      options: [
+        {
+          id: string;
+          name: string;
+          reason: string;
+          finding: number;
+          figure: number;
+        },
+        {
+          id: string;
+          name: string;
+          reason: string;
+          finding: number;
+          figure: number;
+        },
+        ...{
+          id: string;
+          name: string;
+          reason: string;
+          finding: number;
+          figure: number;
+        }[]
+      ];
+      status: "proposed" | "chosen" | "shipped" | "verified";
+      selected?: string;
+      build?: string;
+      implementation?: number;
+      outcome?: number;
+    }
+  | {
+      schemaVersion: 1;
+      project: string;
+      surface: string;
+      audience: string;
+      format: "walkthrough";
+      decision: {
+        id: Ulid;
+        version: number;
+        selected: string;
+        finding: number;
+      };
+      goal: string;
+      build: string;
+      device: string;
+      viewport: {
+        width: number;
+        height: number;
+      };
+      start: string;
+      /**
+       * @minItems 1
+       * @maxItems 24
+       */
+      steps: [
+        {
+          action: string;
+          expected: string;
+          observed: string;
+          finding: number;
+          figure: number;
+        },
+        ...{
+          action: string;
+          expected: string;
+          observed: string;
+          finding: number;
+          figure: number;
+        }[]
+      ];
+      result: "passed" | "blocked" | "failed";
+      /**
+       * @minItems 0
+       * @maxItems 10
+       */
+      exceptions: string[];
+      followUp: string;
+      retest: string;
+    };
 /**
  * Where a proposed board set stands. pending: waiting for the owner. approved: the owner approved it and its boards are the current set. rejected: the owner rejected it. superseded: a newer proposal or another approval replaced it before a decision.
  */
@@ -274,6 +365,8 @@ export interface ShelfContract {
   "tools/shelf_get.result": ShelfGetResult;
   "tools/shelf_keys.input": ShelfKeysInput;
   "tools/shelf_keys.result": ShelfKeysResult;
+  "tools/shelf_media_upload.input": ShelfMediaUploadInput;
+  "tools/shelf_media_upload.result": ShelfMediaUploadResult;
   "tools/shelf_page_reference.input": ShelfPageReferenceInput;
   "tools/shelf_page_reference.result": ShelfPageReferenceResult;
   "tools/shelf_page_save.input": ShelfPageSaveInput;
@@ -298,6 +391,8 @@ export interface ShelfContract {
   "tools/shelf_set_life.result": ShelfSetLifeResult;
   "tools/shelf_set_visibility.input": ShelfSetVisibilityInput;
   "tools/shelf_set_visibility.result": ShelfSetVisibilityResult;
+  "tools/shelf_study_check.input": ShelfStudyCheckInput;
+  "tools/shelf_study_check.result": ShelfStudyCheckResult;
   "tools/shelf_tag.input": ShelfTagInput;
   "tools/shelf_tag.result": ShelfTagResult;
   "tools/shelf_upload_link.input": ShelfUploadLinkInput;
@@ -306,6 +401,12 @@ export interface ShelfContract {
   "tools/shelf_uses.result": ShelfUsesResult;
   "tools/shelf_vocabulary.input": ShelfVocabularyInput;
   "tools/shelf_vocabulary.result": ShelfVocabularyResult;
+  "tools/shelf_wiki_manage.input": ShelfWikiManageInput;
+  "tools/shelf_wiki_manage.result": ShelfWikiManageResult;
+  "tools/shelf_wiki_suggest.input": ShelfWikiSuggestInput;
+  "tools/shelf_wiki_suggest.result": ShelfWikiSuggestResult;
+  "tools/shelf_wiki.input": ShelfWikiInput;
+  "tools/shelf_wiki.result": ShelfWikiResult;
   vocabulary: ShelfVocabulary;
 }
 /**
@@ -668,7 +769,33 @@ export interface ResearchPageBody {
      * Worker text rendered as escaped content; the store also rejects whitespace-only strings.
      */
     caption: string;
+    /**
+     * Image maker, such as local, gemini or codex. Independent of the writer.
+     */
+    createdWith?: string;
   }[];
+  /**
+   * Optional illustrative cover. Never substitutes for a cited evidence figure.
+   */
+  cover?: {
+    /**
+     * An HTTPS URL or bucket locator for a figure. The renderer displays a link until it can resolve a bucket locator.
+     */
+    image: string;
+    /**
+     * Worker text rendered as escaped content; the store also rejects whitespace-only strings.
+     */
+    caption: string;
+    /**
+     * Image maker, such as local, gemini or codex. Independent of the writer.
+     */
+    createdWith: string;
+  };
+  /**
+   * Optional inline HTML with balanced, attribute-free details, summary, p, strong, em, code, ul, ol, li, table, thead, tbody, tr, th and td elements. No scripts, links or network loads.
+   */
+  embedHtml?: string;
+  practice?: PracticeRecord;
 }
 export interface ConceptPageBody {
   figure: {
@@ -1232,6 +1359,18 @@ export interface ShelfContextInput {
    * Include versioned hook, beats and transcript with provenance and thirdParty markings. Omit for the compact taste pack.
    */
   includeDigest?: boolean;
+  /**
+   * Use the versioned walkthrough evidence budget and return calibration counts.
+   */
+  profile?: "ui-walk";
+  /**
+   * Only sources linked to this active subject ID, name or alias.
+   */
+  subject?: string;
+  /**
+   * Only sources linked to this kind of active subject.
+   */
+  subjectKind?: "project" | "area" | "company" | "concept";
 }
 /**
  * Kept items, compact. title, description and why hold other people's words or were generated from them; they are listed in thirdParty.
@@ -1242,10 +1381,20 @@ export interface ShelfContextResult {
    */
   items: ShelfContextItem[];
   thirdParty: ThirdParty;
+  calibration?: {
+    policyVersion: number;
+    bytes: number;
+    expanded: boolean;
+    limited: boolean;
+  };
 }
 export interface ShelfContextItem {
   id: Ulid;
   kind: ItemKind;
+  /**
+   * Matching excerpt or possible name match. Verify against the current source before use.
+   */
+  passage?: string;
   /**
    * Third-party: the page or post title as fetched.
    */
@@ -1314,16 +1463,48 @@ export interface ShelfContributeResult {
  * One shelf item in full, with its savers and tags. A typed research page also answers research: its findings with their evidence and sources, the unknowns, figure captions and the page's version. Give finding to read just that one finding (zero-based) with its source and the work notes on it or on the whole page.
  */
 export interface ShelfGetInput {
+  /**
+   * Original saving key only. Return the complete study as draft for shelf_study_check. Use research.version for the edit.
+   */
+  edit?: boolean;
   id: Ulid;
   /**
    * Read one finding and its source by the finding's zero-based index. Only valid for a research page that contains this finding.
    */
   finding?: number;
+  /**
+   * Verify a walkthrough against independently reviewed revision hashes and its chosen option, project, surface, audience and build. Returns conflict if support changed. Use without finding.
+   */
+  handoff?: {
+    walkRevision: string;
+    decisionRevision: string;
+    decisionId: Ulid;
+    selected: string;
+    build: string;
+    schemaVersion: 1;
+    project: string;
+    surface: string;
+    audience: string;
+  };
 }
 /**
  * The item, or notFound: true when no item with that id is visible to this key. A typed research page also carries research: the saving agent's words, data like any saved text.
  */
 export interface ShelfGetResult {
+  draft?: {
+    type: "research";
+    /**
+     * A short heading for a typed page.
+     */
+    title: string;
+    /**
+     * The answer shown before the body. The store also requires nonblank text and at most three sentences.
+     */
+    answer: string;
+    provider: PageProvider;
+    ticket?: TicketKey;
+    body: ResearchPageBody;
+  };
   item?: ShelfItem;
   id?: Ulid;
   notFound?: true;
@@ -1344,6 +1525,18 @@ export interface ShelfGetResult {
   }[];
   research?: ShelfResearch;
   thirdParty: ThirdParty;
+  handoff?: {
+    decisionVersion: number;
+    walkVersion: number;
+    decisionFinding: number;
+    /**
+     * @minItems 1
+     * @maxItems 24
+     */
+    stepFindings: [number, ...number[]];
+    status: "shipped" | "verified";
+    draftOnly: true;
+  };
 }
 /**
  * A typed research page's structured content at its current version, never a prototype bundle. Each finding and source carries its zero-based index, the coordinate shelf_cite takes.
@@ -1366,12 +1559,20 @@ export interface ShelfResearch {
    * Every source, or with finding only the one it names.
    */
   sources: ShelfResearchSource[];
+  cover?: {
+    image: string;
+    caption: string;
+    createdWith: string;
+  };
+  hasEmbed?: boolean;
   /**
    * Figure links and captions, as the page itself shows them.
    *
    * @maxItems 3
    */
   figures: ShelfResearchFigure[];
+  practice?: PracticeRecord;
+  revision?: string;
 }
 export interface ShelfResearchFinding {
   index: number;
@@ -1390,6 +1591,7 @@ export interface ShelfResearchSource {
 export interface ShelfResearchFigure {
   image: string;
   caption: string;
+  createdWith?: string;
 }
 /**
  * Every key on the shelf with its handle, scopes, dates and how much it has been used: when it was last used and how many calls it made in the last 7 days. Owner only. Never a key or its hash.
@@ -1457,6 +1659,22 @@ export interface ShelfKeyApp {
   redirectHosts: [string, ...string[]];
 }
 /**
+ * Upload one PNG, JPEG, WebP or GIF for a study with the saving key. Send standard base64 without a data URL, up to 384000 decoded bytes. Use the returned URL in a figure or cover.
+ */
+export interface ShelfMediaUploadInput {
+  /**
+   * One image encoded as standard padded base64, without a data URL prefix.
+   */
+  base64: string;
+}
+/**
+ * Page media owned by the calling key.
+ */
+export interface ShelfMediaUploadResult {
+  id: Ulid;
+  url: string;
+}
+/**
  * Add a searchable research page to recent, context and boards so the janitor can file it. Only the original selecting key or the owner can remove it with enabled false. The page remains readable and its citations stay intact. Repeating either action is safe.
  */
 export interface ShelfPageReferenceInput {
@@ -1478,6 +1696,11 @@ export interface ShelfPageReferenceResult {
  * Save a Markdown report or a study and get its id and link. For research, send type research, title (up to 120 characters), answer, provider, optional ticket and a body with findings, unknowns, optional sources and figures. Put each finding's own evidence next to its claim, not a long dump in a note or the answer. Visual research (design inspiration, UI patterns, layouts, visual comparisons, anything shown in a screenshot) needs at least one captioned figure: without one the page still saves and the result's evidence says how to add a figure to the same id. For Markdown, send title and a text body with optional ticket and images. Shelf readers and the saving key can read the page. A writer can add a study to search, context and boards with shelf_page_reference.
  */
 export interface ShelfPageSaveInput {
+  id?: Ulid;
+  /**
+   * The research version from shelf_get. On conflict, read again and reconcile changes.
+   */
+  expectedVersion?: number;
   /**
    * Send research for a typed research page; leave it out for a Markdown report. Only research is accepted here.
    */
@@ -1492,7 +1715,7 @@ export interface ShelfPageSaveInput {
   answer?: string;
   provider?: PageProvider;
   /**
-   * A Markdown report as text, up to 100,000 characters (headings, lists, tables, code and http(s) links render; raw HTML shows as text); or, with type research, the research body: findings (claim, evidence, source? as a zero-based index into sources), unknowns, sources? and up to 3 figures?.
+   * A Markdown report as text, up to 100,000 characters (headings, lists, tables, code and http(s) links render; raw HTML shows as text); or, with type research, the research body: findings (claim, evidence, source? as a zero-based index into sources), unknowns, sources?, cover?, embedHtml? and figures? (up to 3 images total, including cover).
    */
   body: ResearchPageBody | string;
   ticket?: TicketKey;
@@ -1507,6 +1730,7 @@ export interface ShelfPageSaveInput {
  * The new page's id and its link, for the message to carry. A typed research page that reads as visual research with no captioned figure also gets evidence: the page is saved as sent, with how to add a figure to the same id (APP-141).
  */
 export interface ShelfPageSaveResult {
+  version?: number;
   id: Ulid;
   /**
    * The page's link: <the shelf's public address>/p/<id>. It opens on the owner's signed-in shelf page.
@@ -1793,7 +2017,7 @@ export interface ShelfSaveResult {
   thirdParty: ThirdParty;
 }
 /**
- * Search all readable links, clips, notes, research evidence, reports, comparisons, concepts and prototypes together. Omit kind for everything. Pages match by words in default hybrid and word modes. Mixed results preview long pages. Use shelf_get to read the full result.
+ * Search all readable links, clips, notes, research evidence, reports, comparisons, concepts and prototypes together. Omit kind for everything. Pages match by words in default hybrid and word modes. Search also checks current additions and configured aliases. Hybrid can suggest similar names when words miss. Mixed results preview long pages. Use shelf_get to read the full result.
  */
 export interface ShelfSearchInput {
   /**
@@ -1823,6 +2047,14 @@ export interface ShelfSearchInput {
    * At most this many hits. Default 10.
    */
   limit?: number;
+  /**
+   * Only sources linked to this active subject ID, name or alias.
+   */
+  subject?: string;
+  /**
+   * Only sources linked to this kind of active subject.
+   */
+  subjectKind?: "project" | "area" | "company" | "concept";
 }
 /**
  * Hits, best first, each with its fused score.
@@ -1850,7 +2082,7 @@ export interface ShelfSearchHit {
    */
   score: number;
   /**
-   * The matching words in context, from the word index (word and hybrid modes). May hold other people's words.
+   * Matching words, an attributed addition or a possible name match (word and hybrid modes). May hold other people's words.
    */
   snippet?: string;
 }
@@ -1909,6 +2141,21 @@ export interface ShelfSetVisibilityResult {
    */
   changed: boolean;
   thirdParty: ThirdParty;
+}
+/**
+ * Validate the complete research document, voice, evidence and ownership of Shelf figures without saving. Pass the document under page.
+ */
+export interface ShelfStudyCheckInput {
+  /**
+   * A complete research page including type, provider, title, answer and body. Omit id and expectedVersion.
+   */
+  page: {};
+}
+/**
+ * The study passed local authoring and server ownership checks.
+ */
+export interface ShelfStudyCheckResult {
+  valid: true;
 }
 /**
  * Tag an item to one or more handles. Each new tag sends that handle a mention naming the item.
@@ -2031,6 +2278,144 @@ export interface VocabularyTopic {
    * One line on what the slug covers.
    */
   meaning: string;
+}
+/**
+ * Review drafts, accept a proposed subject, approve a link, define a subject, pin a source, remove a link or draft, archive or restore a project. Use id from review. Optional readers restrict subject visibility to named keys.
+ */
+export interface ShelfWikiManageInput {
+  /**
+   * Owner operation. Define needs id, name and kind. Pin needs subject id, source and reason. Review takes no id. Other operations take id.
+   */
+  action: "define" | "pin" | "approve" | "accept" | "archive" | "restore" | "remove" | "review";
+  /**
+   * Subject slug, proposal ID or link ID as appropriate.
+   */
+  id?: string;
+  /**
+   * Name visible to readers of the subject.
+   */
+  name?: string;
+  /**
+   * Type of subject.
+   */
+  kind?: "company" | "concept" | "area" | "project";
+  /**
+   * Other exact names for this subject.
+   *
+   * @maxItems 20
+   */
+  aliases?: string[];
+  /**
+   * Only these key names and the owner can see the subject. Omit for all readers of linked sources.
+   *
+   * @maxItems 50
+   */
+  readers?: string[];
+  source?: Ulid;
+  /**
+   * Zero-based finding index.
+   */
+  index?: number;
+  /**
+   * Page version returned by shelf_get.
+   */
+  version?: number;
+  /**
+   * Why this source belongs on the subject page.
+   */
+  reason?: string;
+}
+/**
+ * Wiki operation result.
+ */
+export interface ShelfWikiManageResult {
+  ok: boolean;
+  id?: string;
+  /**
+   * @maxItems 500
+   */
+  drafts?: {}[];
+  /**
+   * @maxItems 500
+   */
+  pending?: {}[];
+  thirdParty: ThirdParty;
+}
+/**
+ * Propose a link by exact label or a new subject from two distinct sources. For a research finding send its zero-based index and current version. Owner review required.
+ */
+export interface ShelfWikiSuggestInput {
+  /**
+   * Exact known subject or proposed name.
+   */
+  label: string;
+  /**
+   * Type of subject.
+   */
+  kind: "company" | "concept";
+  /**
+   * Each source needs a reason. Research links also need index and version.
+   *
+   * @minItems 1
+   * @maxItems 40
+   */
+  links: [
+    {
+      source: Ulid;
+      index?: number;
+      version?: number;
+      reason: string;
+    },
+    ...{
+      source: Ulid;
+      index?: number;
+      version?: number;
+      reason: string;
+    }[]
+  ];
+}
+/**
+ * Wiki operation result.
+ */
+export interface ShelfWikiSuggestResult {
+  submitted: boolean;
+}
+/**
+ * Find reviewed companies, concepts, projects and areas by exact subject ID, name, alias or source ID. Returns current references and backlinks. Pass offset for the next page.
+ */
+export interface ShelfWikiInput {
+  /**
+   * Filter by approved ID, exact name or alias.
+   */
+  subject?: string;
+  source?: Ulid;
+  /**
+   * Type of subject.
+   */
+  kind?: "company" | "concept" | "area" | "project";
+  /**
+   * Include archived project links.
+   */
+  includeArchives?: boolean;
+  /**
+   * Resume at next from the previous result.
+   */
+  offset?: number;
+}
+/**
+ * Wiki operation result.
+ */
+export interface ShelfWikiResult {
+  /**
+   * @maxItems 4000
+   */
+  pages: {}[];
+  /**
+   * @maxItems 20
+   */
+  sources: {}[];
+  next?: number;
+  thirdParty: ThirdParty;
 }
 /**
  * The shared vocabulary: every item type and topic slug, each with its one-line meaning. vocabulary.json is the one copy; its slugs must match common.schema.json's type and topic enums exactly (the contract tests check both ways).

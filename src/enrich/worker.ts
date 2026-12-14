@@ -9,7 +9,7 @@
 import type { Embedder, EnrichmentStore, EnrichmentUpdate, PendingItem, ReasonCode } from "./interface.ts";
 import { EnrichError, RETRYABLE } from "./errors.ts";
 import { fetchMeta, hostOf, platformOf, type FetchDeps, type FetchedMeta } from "./fetch-meta.ts";
-import { describe, type DescribeResult, type DirectFn, type Effort } from "./describe.ts";
+import { describe, metadataOnly, type DescribeInput, type DescribeResult, type DirectFn, type Effort } from "./describe.ts";
 
 export interface LogLine {
   id: string;
@@ -94,10 +94,13 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       if (item.kind === "link" && item.url && !fetched) fetched = await fetchMeta(item.url, deps);
-      const title = item.title ?? fetched?.meta.title;
+      const pageTitle = fetched?.source === "mobbin.com"
+        ? fetched.meta.title?.replace(/ (Web|iOS|Android) Screen \| Mobbin.*$/i, " · $1 screen")
+        : fetched?.meta.title;
+      const title = item.title ?? pageTitle;
       if (!described) {
         const platform = item.url ? safePlatform(item.url) : undefined;
-        described = await describe({
+        const input: DescribeInput = {
           id: item.id,
           kind: item.kind,
           ...(item.url ? { url: item.url } : {}),
@@ -107,11 +110,19 @@ async function enrichOne(item: PendingItem, deps: WorkerDeps, opts: WorkerOption
           ...(fetched ? { meta: fetched.meta } : {}),
           ...(platform ? { platform } : {}),
           source: sourceOf(item, fetched),
-        }, { ...(deps.env ? { env: deps.env } : {}), ...(deps.direct ? { direct: deps.direct } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.effort ? { effort: opts.effort } : {}) });
+        };
+        try {
+          described = await describe(input, { ...(deps.env ? { env: deps.env } : {}), ...(deps.direct ? { direct: deps.direct } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.effort ? { effort: opts.effort } : {}) });
+        } catch (error) {
+          // Preserve fetched metadata when generation is unavailable. Never synthesize a successful fetch.
+          if (!(error instanceof EnrichError) || !fetched || !(pageTitle || fetched.meta.image) ||
+              !(error.code === "model-invalid" || (error.code === "model-error" && attempt === attempts))) throw error;
+          described = metadataOnly(input);
+        }
         tokens.input += described.tokens.input;
         tokens.output += described.tokens.output;
       }
-      const newTitle = item.title ? undefined : (fetched?.meta.title ?? described.title);
+      const newTitle = item.title ? undefined : (pageTitle ?? described.title);
       const text = embeddingText({ title: item.title ?? newTitle, description: described.description, notes: item.notes, text: item.text });
       let vector: Float32Array | undefined;
       try {

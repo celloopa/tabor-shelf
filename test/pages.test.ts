@@ -103,7 +103,7 @@ test("the 100,000-character limit: the store, the MCP tool and the REST route ta
 test("scope shelf:page: saves pages and reads only its own; no links, no other key's pages, nothing else listed", async () => {
   const h = setup();
   const tools = (await h.list("workers")).map((t) => t.name).sort();
-  assert.deepEqual(tools, ["shelf_get", "shelf_page_save", "shelf_search"]);
+  assert.deepEqual(tools, ["shelf_get", "shelf_media_upload", "shelf_page_save", "shelf_search", "shelf_study_check"]);
   // No link or idea saves: the tool isn't listed, and the store refuses it outright.
   const save = await h.call("workers", "shelf_save", { url: "https://example.com/a" });
   assert.equal(save.rpcError?.code, -32602);

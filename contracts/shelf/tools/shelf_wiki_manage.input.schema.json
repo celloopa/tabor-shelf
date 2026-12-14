@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_wiki_manage.input.schema.json",
+  "title": "ShelfWikiManageInput",
+  "description": "Review drafts, accept a proposed subject, approve a link, define a subject, pin a source, remove a link or draft, archive or restore a project. Use id from review. Optional readers restrict subject visibility to named keys.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:owner",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "define",
+        "pin",
+        "approve",
+        "accept",
+        "archive",
+        "restore",
+        "remove",
+        "review"
+      ],
+      "description": "Owner operation. Define needs id, name and kind. Pin needs subject id, source and reason. Review takes no id. Other operations take id."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S",
+      "description": "Subject slug, proposal ID or link ID as appropriate."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "\\S",
+      "description": "Name visible to readers of the subject."
+    },
+    "kind": {
+      "enum": [
+        "company",
+        "concept",
+        "area",
+        "project"
+      ],
+      "description": "Type of subject."
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "\\S"
+      },
+      "maxItems": 20,
+      "description": "Other exact names for this subject."
+    },
+    "readers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "\\S"
+      },
+      "maxItems": 50,
+      "description": "Only these key names and the owner can see the subject. Omit for all readers of linked sources."
+    },
+    "source": {
+      "$ref": "../common.schema.json#/$defs/ulid",
+      "description": "Kept source ID."
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Zero-based finding index."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Page version returned by shelf_get."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "pattern": "\\S",
+      "description": "Why this source belongs on the subject page."
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "dependentRequired": {
+    "index": [
+      "version"
+    ],
+    "version": [
+      "index"
+    ]
+  }
+}

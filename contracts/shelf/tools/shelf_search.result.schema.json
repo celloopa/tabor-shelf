@@ -43,7 +43,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000,
-            "description": "The matching words in context, from the word index (word and hybrid modes). May hold other people's words."
+            "description": "Matching words, an attributed addition or a possible name match (word and hybrid modes). May hold other people's words."
           }
         }
       }

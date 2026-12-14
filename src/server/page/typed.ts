@@ -1,5 +1,6 @@
+import { practiceLines } from "../../store/practice.ts";
 // APP-291: Primitives' shared frame. All worker text is escaped; HTML runs only at /frame.
-import type { PageRecord, StoredPageDoc } from "../../store/page-doc.ts";
+import { studyEmbed, type PageRecord, type StoredPageDoc } from "../../store/page-doc.ts";
 import type { ShelfUse } from "../../generated/types.ts";
 import type { Shelf } from "../../store/index.ts";
 import { localMediaId } from "../../store/media.ts";
@@ -97,15 +98,22 @@ export function typedPage(p: PageRecord, base: string, ticketHref: string | null
   let providers = [p.provider];
   if (doc.type === "research") {
     const b = doc.body;
+    const embed = b.embedHtml ? studyEmbed(b.embedHtml) : "";
+    const intro = (b.cover ? figure(b.cover.image, undefined, b.cover.caption) : "") +
+      (embed ? `<div class="study-embed">${embed}</div>` : "");
     const fh = article ? "h3" : "h2";
-    const findingsList = `<${fh}>Findings</${fh}><ol class="find">${b.findings.map((f, i) => `<li id="f-${i + 1}"><div><p class="claim">${esc(f.claim)}</p><p class="evidence">${esc(f.evidence)}${f.source !== undefined && b.sources?.[f.source] ? ` ${link(b.sources[f.source]!.url, b.sources[f.source]!.title)}` : ""}</p></div></li>`).join("")}</ol>`;
+    const practice = b.practice;
+    const work = practice ? `<section><${fh}>${practice.format === "case-study" ? "Design decision" : "UI walkthrough"}</${fh}>
+      ${practiceLines(practice).map(line => `<p>${esc(line)}</p>`).join("")}
+      ${practice.format === "walkthrough" ? `<a href="${esc(base)}/p/${esc(practice.decision.id)}">Design decision · recorded at v${practice.decision.version}</a>` : ""}</section>` : "";
+    const findingsList = work + `<${fh}>Findings</${fh}><ol class="find">${b.findings.map((f, i) => `<li id="f-${i + 1}"><div><p class="claim">${esc(f.claim)}</p><p class="evidence">${esc(f.evidence)}${f.source !== undefined && b.sources?.[f.source] ? ` ${link(b.sources[f.source]!.url, b.sources[f.source]!.title)}` : ""}</p></div></li>`).join("")}</ol>`;
     // Each figure shows once with its one caption: the original lists only those the article does not show.
     const restFigures = (shown: ReadonlySet<string>) => (b.figures ?? []).filter((f) => !shown.has(f.image)).map((f) => figure(f.image, undefined, f.caption)).join("");
     const findingsHtml = findingsList + restFigures(new Set());
     const aside = `<aside><div class="unknown"><h2>Still to check</h2><p>${esc(b.unknowns)}</p></div>${b.sources?.length ? `<h2>Sources</h2><ol class="sources">${b.sources.map((s) => `<li>${link(s.url, s.title)}</li>`).join("")}</ol>` : ""}${r && shelf ? `<h2>Used in${r.total ? ` <span class="muted">${r.total}</span>` : ""}</h2>${r.uses.length ? `<ul class="uses">${r.uses.slice(0, USES_SHOWN).map((u) => useRow(u, shelf)).join("")}</ul>${r.total > USES_SHOWN ? `<p class="muted">Showing the newest ${USES_SHOWN} of ${r.total}.</p>` : ""}` : `<p class="muted">No work has cited it yet.</p>`}` : ""}</aside>`;
     if (article) {
       const origAnswer = article.summary.trim() && article.summary.trim() !== p.answer.trim() ? `<p class="answer">${esc(p.answer)}</p>` : "";
-      const cover = b.figures?.[0];
+      const cover = b.cover ? undefined : b.figures?.[0];
       const reader = articleReader(article, {
         owner: shelf?.owner ?? "",
         images: (b.figures ?? []).map((f) => f.image),
@@ -118,9 +126,9 @@ export function typedPage(p: PageRecord, base: string, ticketHref: string | null
         findingLinks: true,
         showIntro: false,
       });
-      body = `<div class="two"><section class="article-col">${cover ? figure(cover.image, undefined, cover.caption) : ""}${reader}</section>${aside}</div>`;
+      body = `<div class="two"><section class="article-col">${intro}${cover ? figure(cover.image, undefined, cover.caption) : ""}${reader}</section>${aside}</div>`;
     } else {
-      body = `<div class="two"><section>${findingsHtml}${additionsHtml(shelf?.notes ?? [], shelf?.owner ?? "", { findingLinks: true })}</section>${aside}</div>`;
+      body = `<div class="two"><section>${intro}${findingsHtml}${additionsHtml(shelf?.notes ?? [], shelf?.owner ?? "", { findingLinks: true })}</section>${aside}</div>`;
     }
   } else if (doc.type === "concept") {
     const b = doc.body;
@@ -149,7 +157,7 @@ export function typedPage(p: PageRecord, base: string, ticketHref: string | null
     ? `<p class="article-intro">${esc(lead)}</p>`
     : stale ? `<p class="answer stale-answer">${esc(p.answer)}</p>`
     : `<p class="answer${doc.type === "comparison" ? " verdict" : ""}">${doc.type === "comparison" ? mark("tick") : ""}<span>${esc(p.answer)}</span></p>`;
-  return `<!doctype html><html lang="en" data-kit-mode="cello-day"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(heading)} · Tabor shelf</title>${["tokens.css", "kit-mode.css", "kit-button.css", "kit-prototype.css", "typed.css"].map((s) => `<link rel="stylesheet" href="${esc(base)}/assets/${s}">`).join("")}<script src="${esc(base)}/assets/typed.js" defer></script></head><body><main class="typed-page">${shelf ? `<a class="back" href="${esc(shelf.back)}">Back to the shelf</a>` : ""}${shelf?.said ? `<p class="said" role="${shelf.said.ok ? "status" : "alert"}">${esc(shelf.said.text)}</p>` : ""}<div class="type">${mark(doc.type)}${label}</div><h1>${esc(heading)}</h1>${credits}${stale}${leadHtml}<div class="meta">${article ? "" : `<span>${providers.map(provider).join(" · ")}</span>`}${p.ticket ? `<span class="chip ticket">${ticketHref ? link(ticketHref, p.ticket) : esc(p.ticket)}</span>` : ""}<time datetime="${esc(stamp)}">${esc(time)}</time><span>${readTime} min read</span></div>${r && shelf ? shelfSave(p, base, shelf, r) : ""}${body}<footer class="foot"><span>v${p.version}${p.version > 1 ? ` · republished ${esc(p.updatedAt.replace("T", " ").slice(5, 16) + " UTC")}` : ""}${doc.type === "prototype" ? " · 2 MB cap" : ""}</span><span>Visible to shelf readers</span></footer></main></body></html>`;
+  return `<!doctype html><html lang="en" data-kit-mode="cello-day"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(heading)} · Tabor shelf</title>${["tokens.css", "kit-mode.css", "kit-button.css", "kit-prototype.css", "typed.css"].map((s) => `<link rel="stylesheet" href="${esc(base)}/assets/${s}">`).join("")}<script src="${esc(base)}/assets/typed.js" defer></script></head><body><main class="typed-page">${shelf ? `<a class="back" href="${esc(shelf.back)}">Back to the shelf</a>${r ? ` <a class="back" href="${esc(base)}/publish/${esc(p.id)}">Make public</a>` : ""}` : ""}${shelf?.said ? `<p class="said" role="${shelf.said.ok ? "status" : "alert"}">${esc(shelf.said.text)}</p>` : ""}<div class="type">${mark(doc.type)}${label}</div><h1>${esc(heading)}</h1>${credits}${stale}${leadHtml}<div class="meta">${article ? "" : `<span>${providers.map(provider).join(" · ")}</span>`}${p.ticket ? `<span class="chip ticket">${ticketHref ? link(ticketHref, p.ticket) : esc(p.ticket)}</span>` : ""}<time datetime="${esc(stamp)}">${esc(time)}</time><span>${readTime} min read</span></div>${r && shelf ? shelfSave(p, base, shelf, r) : ""}${body}<footer class="foot"><span>v${p.version}${p.version > 1 ? ` · republished ${esc(p.updatedAt.replace("T", " ").slice(5, 16) + " UTC")}` : ""}${doc.type === "prototype" ? " · 2 MB cap" : ""}</span><span>Visible to shelf readers</span></footer></main></body></html>`;
 }
 
 export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:";
@@ -479,7 +487,8 @@ function buildPagePreview(r: PagePreviewRow, mediaBases: readonly string[]): Pag
   if (r.type === "research") {
     const b = docBody as Extract<StoredPageDoc, { type: "research" }>["body"] | null;
     const figureUrls = (b?.figures ?? []).map((f) => f.image);
-    const localImage = localShelfImage([...figureUrls, ...images], mediaBases);
+    const lead = b?.cover ?? b?.figures?.[0];
+    const localImage = localShelfImage([...(b?.cover ? [b.cover.image] : []), ...figureUrls, ...images], mediaBases);
     return {
       ...base,
       ...(localImage ? { localImage } : {}),
@@ -487,7 +496,7 @@ function buildPagePreview(r: PagePreviewRow, mediaBases: readonly string[]): Pag
         findings: b?.findings?.length ?? 0,
         sources: b?.sources?.length ?? 0,
         ...(b?.findings?.[0]?.claim ? { firstClaim: clipStr(b.findings[0].claim, 140) } : {}),
-        ...(b?.figures?.[0]?.caption ? { figureCaption: clipStr(b.figures[0].caption, 100) } : {}),
+        ...(lead?.caption ? { figureCaption: clipStr(lead.caption, 100) } : {}),
       },
     };
   }

@@ -6,25 +6,67 @@
   "x-schemaVersion": 1,
   "type": "object",
   "additionalProperties": false,
-  "required": ["thirdParty"],
+  "required": [
+    "thirdParty"
+  ],
   "properties": {
-    "item": { "$ref": "../item.schema.json" },
-    "id": { "$ref": "../common.schema.json#/$defs/ulid" },
-    "notFound": { "const": true },
+    "draft": { "$ref": "../pages/page.schema.json#/oneOf/0" },
+    "item": {
+      "$ref": "../item.schema.json"
+    },
+    "id": {
+      "$ref": "../common.schema.json#/$defs/ulid"
+    },
+    "notFound": {
+      "const": true
+    },
     "additions": {
       "description": "Work notes from other contributors. finding and version are as written; currentIndex says where that finding is now. With finding in the input, only notes on the whole page and notes whose currentIndex is that finding. No use is implied.",
       "type": "array",
       "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["by", "at", "work", "text"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "by",
+          "at",
+          "work",
+          "text"
+        ],
         "properties": {
-          "by": { "type": "string" },
-          "at": { "type": "string" },
-          "work": { "type": "string", "maxLength": 500 },
-          "text": { "type": "string", "maxLength": 4000 },
-          "finding": { "type": "integer", "minimum": 0 },
-          "version": { "type": "integer", "minimum": 1 },
-          "currentIndex": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "description": "Only on an addition to a finding: the finding's zero-based index on the page now when exactly one current finding has the same claim, evidence and source, or null when that finding changed, is gone or now appears twice. finding and version stay as written." }
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "work": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "finding": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "currentIndex": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on an addition to a finding: the finding's zero-based index on the page now when exactly one current finding has the same claim, evidence and source, or null when that finding changed, is gone or now appears twice. finding and version stay as written."
+          }
         }
       }
     },
@@ -33,10 +75,25 @@
       "description": "A typed research page's structured content at its current version, never a prototype bundle. Each finding and source carries its zero-based index, the coordinate shelf_cite takes.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "findingCount", "findings", "unknowns", "sources", "figures"],
+      "required": [
+        "version",
+        "findingCount",
+        "findings",
+        "unknowns",
+        "sources",
+        "figures"
+      ],
       "properties": {
-        "version": { "type": "integer", "minimum": 1, "description": "The page's version; it rises on every republish. Cite with this exact number." },
-        "findingCount": { "type": "integer", "minimum": 1, "description": "How many findings the page has, also when one was asked for." },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The page's version; it rises on every republish. Cite with this exact number."
+        },
+        "findingCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many findings the page has, also when one was asked for."
+        },
         "findings": {
           "type": "array",
           "minItems": 1,
@@ -44,16 +101,36 @@
             "title": "ShelfResearchFinding",
             "type": "object",
             "additionalProperties": false,
-            "required": ["index", "claim", "evidence"],
+            "required": [
+              "index",
+              "claim",
+              "evidence"
+            ],
             "properties": {
-              "index": { "type": "integer", "minimum": 0 },
-              "claim": { "type": "string", "minLength": 1 },
-              "evidence": { "type": "string", "minLength": 1 },
-              "source": { "type": "integer", "minimum": 0, "description": "Match this number to sources[].index. A single-finding read keeps the page's original source indices." }
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "claim": {
+                "type": "string",
+                "minLength": 1
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Match this number to sources[].index. A single-finding read keeps the page's original source indices."
+              }
             }
           }
         },
-        "unknowns": { "type": "string", "minLength": 1 },
+        "unknowns": {
+          "type": "string",
+          "minLength": 1
+        },
         "sources": {
           "type": "array",
           "description": "Every source, or with finding only the one it names.",
@@ -61,13 +138,52 @@
             "title": "ShelfResearchSource",
             "type": "object",
             "additionalProperties": false,
-            "required": ["index", "title", "url"],
+            "required": [
+              "index",
+              "title",
+              "url"
+            ],
             "properties": {
-              "index": { "type": "integer", "minimum": 0 },
-              "title": { "type": "string", "minLength": 1 },
-              "url": { "$ref": "../common.schema.json#/$defs/url" }
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "$ref": "../common.schema.json#/$defs/url"
+              }
             }
           }
+        },
+        "cover": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "image",
+            "caption",
+            "createdWith"
+          ],
+          "properties": {
+            "image": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "caption": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdWith": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            }
+          }
+        },
+        "hasEmbed": {
+          "type": "boolean"
         },
         "figures": {
           "type": "array",
@@ -77,19 +193,103 @@
             "title": "ShelfResearchFigure",
             "type": "object",
             "additionalProperties": false,
-            "required": ["image", "caption"],
+            "required": [
+              "image",
+              "caption"
+            ],
             "properties": {
-              "image": { "type": "string", "minLength": 1, "maxLength": 2048 },
-              "caption": { "type": "string", "minLength": 1 }
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "caption": {
+                "type": "string",
+                "minLength": 1
+              },
+              "createdWith": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              }
             }
           }
+        },
+        "practice": {
+          "$ref": "../pages/page.schema.json#/$defs/practice"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
-    "thirdParty": { "$ref": "../common.schema.json#/$defs/thirdParty" }
+    "thirdParty": {
+      "$ref": "../common.schema.json#/$defs/thirdParty"
+    },
+    "handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decisionVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "walkVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "decisionFinding": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stepFindings": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 24
+        },
+        "status": {
+          "enum": [
+            "shipped",
+            "verified"
+          ]
+        },
+        "draftOnly": {
+          "const": true
+        }
+      },
+      "required": [
+        "decisionVersion",
+        "walkVersion",
+        "decisionFinding",
+        "stepFindings",
+        "status",
+        "draftOnly"
+      ]
+    }
   },
   "oneOf": [
-    { "required": ["item"], "properties": { "notFound": false, "id": false } },
-    { "required": ["id", "notFound"], "properties": { "item": false, "research": false } }
+    {
+      "required": [
+        "item"
+      ],
+      "properties": {
+        "notFound": false,
+        "id": false
+      }
+    },
+    {
+      "required": [
+        "id",
+        "notFound"
+      ],
+      "properties": {
+        "item": false,
+        "research": false
+      }
+    }
   ]
 }

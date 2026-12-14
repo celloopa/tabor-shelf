@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_wiki.input.schema.json",
+  "title": "ShelfWikiInput",
+  "description": "Find reviewed companies, concepts, projects and areas by exact subject ID, name, alias or source ID. Returns current references and backlinks. Pass offset for the next page.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:read",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "\\S",
+      "description": "Filter by approved ID, exact name or alias."
+    },
+    "source": {
+      "$ref": "../common.schema.json#/$defs/ulid",
+      "description": "Kept source ID."
+    },
+    "kind": {
+      "enum": [
+        "company",
+        "concept",
+        "area",
+        "project"
+      ],
+      "description": "Type of subject."
+    },
+    "includeArchives": {
+      "type": "boolean",
+      "description": "Include archived project links."
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Resume at next from the previous result."
+    }
+  }
+}

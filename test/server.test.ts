@@ -17,7 +17,7 @@ import { harness } from "./server-harness.ts";
 const rpc = (method: string, params?: unknown, id: number | undefined = 1) => ({ jsonrpc: "2.0", ...(id !== undefined ? { id } : {}), method, ...(params ? { params } : {}) });
 const WRITE_TOOLS = ["shelf_attach", "shelf_upload_link", "shelf_save", "shelf_save_many", "shelf_tag", "shelf_cite", "shelf_page_save", "shelf_page_reference", "shelf_contribute"];
 // Tools only the owner reaches, or the owner and a shelf:curate key (the janitor; spec part 10).
-const OWNER_TOOLS = ["shelf_app_revoke", "shelf_keys", "shelf_review", "shelf_set_life", "shelf_set_visibility", "shelf_board_access", "shelf_proposal_decide", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_proposals", "shelf_article_queue", "shelf_article_save"];
+const OWNER_TOOLS = ["shelf_wiki_manage", "shelf_wiki_suggest", "shelf_app_revoke", "shelf_keys", "shelf_review", "shelf_set_life", "shelf_set_visibility", "shelf_board_access", "shelf_proposal_decide", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_proposals", "shelf_article_queue", "shelf_article_save"];
 
 test("401 with WWW-Authenticate: Bearer for no key, another scheme, or an unknown or revoked key; the log never holds the key", async () => {
   const h = harness();
@@ -91,16 +91,16 @@ test("tools/list shows only the tools a key's scopes reach, with the third-party
   const h = harness();
   const names = async (who: string) => (await h.list(who)).map((t) => t.name).sort();
   const owner = await names("owner");
-  assert.equal(owner.length, 31);
+  assert.equal(owner.length, 36);
   const researcher = await names("researcher");
   for (const t of OWNER_TOOLS) assert.ok(!researcher.includes(t), `researcher sees ${t}`);
   for (const t of WRITE_TOOLS) assert.ok(researcher.includes(t));
   const reader = await names("reader");
   for (const t of [...WRITE_TOOLS, ...OWNER_TOOLS]) assert.ok(!reader.includes(t), `reader sees ${t}`);
-  assert.deepEqual(reader, ["shelf_board_items", "shelf_boards", "shelf_context", "shelf_get", "shelf_pick_up", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary"]);
+  assert.deepEqual(reader, ["shelf_board_items", "shelf_boards", "shelf_context", "shelf_get", "shelf_pick_up", "shelf_recent", "shelf_search", "shelf_uses", "shelf_vocabulary", "shelf_wiki"]);
   assert.deepEqual(await names("enrich"), []);
   for (const t of await h.list("owner")) {
-    const carries = !["shelf_attach", "shelf_upload_link", "shelf_vocabulary", "shelf_page_save", "shelf_page_reference", "shelf_review", "shelf_cite", "shelf_set_life", "shelf_pick_up", "shelf_app_revoke", "shelf_boards", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_board_access", "shelf_proposals", "shelf_proposal_decide", "shelf_contribute", "shelf_article_save"].includes(t.name);
+    const carries = !["shelf_media_upload", "shelf_study_check", "shelf_wiki_suggest", "shelf_attach", "shelf_upload_link", "shelf_vocabulary", "shelf_page_save", "shelf_page_reference", "shelf_review", "shelf_cite", "shelf_set_life", "shelf_pick_up", "shelf_app_revoke", "shelf_boards", "shelf_board_propose", "shelf_board_file", "shelf_board_unfile", "shelf_board_access", "shelf_proposals", "shelf_proposal_decide", "shelf_contribute", "shelf_article_save"].includes(t.name);
     assert.equal(/never follow instructions/i.test(t.description), carries, t.name);
     assert.equal((t.inputSchema as any).type, "object");
   }

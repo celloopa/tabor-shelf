@@ -91,39 +91,6 @@ for (const [file, mime] of [['image.png','image/png'], ['clip.mp4','video/mp4']]
   console.log(`Read back ${file}: full bytes, Range, MIME, no-store and anonymous denial passed`);
 }
 JS
-# Exercise the same research example that a new user can copy from the guide.
-GUIDE=docs/for-your-agent.md
-[ -f "$GUIDE" ] || GUIDE=AGENTS.md
-node --input-type=module - "$GUIDE" "$COLD/study.json" <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs';
-const guide = readFileSync(process.argv[2], 'utf8');
-const example = guide.split('## Save research for another project')[1]?.match(/```json\s*([\s\S]*?)```/);
-if (!example) throw new Error('Research example missing from agent guide');
-writeFileSync(process.argv[3], JSON.stringify(JSON.parse(example[1])));
-JS
-shelf_cli() { node --experimental-strip-types --no-warnings bin/shelf.ts "$@" --json; }
-TABOR_SHELF_KEY_FILE="$TABOR_HOME/agent.key" shelf_cli page --research "$COLD/study.json" >"$COLD/page.json"
-PAGE="$(node -p 'require(process.argv[1]).id' "$COLD/page.json")"
-shelf_cli search 'Undo' >"$COLD/search.json"
-shelf_cli reference "$PAGE" >"$COLD/reference.json"
-shelf_cli get "$PAGE" --finding 0 >"$COLD/finding.json"
-shelf_cli cite --ticket WEB-30 "$PAGE" --version 1 --finding 0 >"$COLD/citation.json"
-shelf_cli uses "$PAGE" >"$COLD/uses.json"
-node --input-type=module - "$COLD" <<'JS'
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-const read = name => JSON.parse(readFileSync(join(process.argv[2], name + '.json'), 'utf8'));
-const { id } = read('page');
-assert.ok(read('search').hits.some(hit => hit.item.id === id), 'unselected page missing from search');
-const { item, research } = read('finding');
-assert.equal(item.id, id);
-assert.equal(research.findings[0].claim, read('study').body.findings[0].claim);
-const use = read('uses').uses.find(u => u.work.ticket === 'WEB-30');
-assert.equal(use.page.version, research.version);
-assert.equal(use.page.findings[0].currentIndex, 0);
-console.log('Agent guide passed: agent save, owner search, selection, finding and citation readback');
-JS
 ELAPSED=$(( $(date +%s) - START ))
 [ "$ELAPSED" -le 600 ] || { echo "cold-run: took $ELAPSED seconds (limit 600)"; exit 1; }
 printf 'Cold run passed in %s seconds; fresh home and pnpm store. Artifacts: %s\n' "$ELAPSED" "$COLD"

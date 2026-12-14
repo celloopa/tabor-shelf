@@ -23,6 +23,7 @@ const WRITE_TOOL: Record<Mode, string> = {
 
 /** Every other shelf tool a key might list: denied by name as well, in case the key ever holds more scopes. */
 const NEVER_TOOLS = [
+  "shelf_wiki_manage", "shelf_wiki_suggest", "shelf_wiki",
   "shelf_board_unfile",
   "shelf_proposal_decide",
   "shelf_board_access",

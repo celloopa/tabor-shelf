@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_study_check.input.schema.json",
+  "title": "ShelfStudyCheckInput",
+  "description": "Validate the complete research document, voice, evidence and ownership of Shelf figures without saving. Pass the document under page.",
+  "x-schemaVersion": 1,
+  "x-scope": "shelf:page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "page"
+  ],
+  "properties": {
+    "page": {
+      "description": "A complete research page including type, provider, title, answer and body. Omit id and expectedVersion.",
+      "type": "object"
+    }
+  }
+}

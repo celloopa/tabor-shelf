@@ -1,3 +1,4 @@
+import { workerRules } from "./workers.ts";
 // The shelf store (spec part 2). Dedupe, visibility and access are properties of this layer: every write checks the
 // actor's scopes here, and every read path (get, recent, word, meaning and hybrid search) selects its rows through one
 // filter, readFilter(), so no caller can leak a private or tossed item to a non-owner key or save one link twice.
@@ -9,6 +10,7 @@ import { createHash } from "node:crypto";
 import { bundleMediaRefs, decodesImage, imageMime, localMediaId, MEDIA_BYTES, MEDIA_PER_HOUR, type MediaRef } from "./media.ts";
 import type { ItemPicture, ShelfFile, ShelfItem, Saver, Tag, ItemState, ItemKind, ItemType, Topic, Classifiers, Visibility, ShelfReviewResult, ShelfBoard, ShelfBoardProposal, BoardRef, ProposalState } from "../generated/types.ts";
 import { vocabulary } from "../generated/contract.ts";
+import { additions, aliases, identities, similar, type Match } from "./discovery.ts";
 import { migrate } from "./migrations.ts";
 import { bundleTagMediaRefs, IMAGE_MIMES, isLocalNonMediaRoute, isPagePreview, NUL_CHAR, pageDocError, pageImages, pageMediaUrlError, VIDEO_MIMES, type TypedMediaRef, type WorkerPage, type PageRecord, type StoredPageDoc } from "./page-doc.ts";
 import { proseVoice, studyVoice } from "./voice.ts";
@@ -61,6 +63,10 @@ export interface ShelfConfig {
   /** Auto intake (spec part 19): a writer's new link, idea or research study goes on the shelf without waiting for review.
    *  Default env TABOR_AUTO_INTAKE=1; off otherwise. */
   autoIntake?: boolean;
+  /** JSON object mapping each lookup name to one or more source IDs. */
+  searchAliases?: string;
+  workerRoles?: string;
+  workerPolicy?: string;
   embedder?: Embedder;
   now?: () => Date;
 }
@@ -91,6 +97,8 @@ export interface SaveResult {
 type SaveManyResult = ({ ok: true } & SaveResult) | { ok: false; error: { code: ShelfErrorCode; message: string } };
 
 export interface Filters {
+  /** Server-resolved links only. Intersect with the normal read filter before ranking. */
+  linkedIds?: readonly string[];
   kind?: ItemKind;
   type?: ItemType;
   topic?: Topic;
@@ -117,6 +125,7 @@ interface SearchHit {
   score: number;
   /** The matching words in context, from the word index (word and hybrid modes). */
   snippet?: string;
+  evidence?: boolean;
 }
 interface SearchResult {
   mode: "hybrid" | "word" | "meaning";
@@ -240,9 +249,11 @@ const TYPES = new Set<string>(vocabulary.types.map((t) => t.slug));
 
 export class Shelf {
   readonly db: DatabaseSync;
+  readonly workers: ReturnType<typeof workerRules>;
   readonly ownerHandle: string;
   private readonly agentSaves: "suggest" | "direct";
   private readonly denyHosts: string[];
+  private readonly names: Map<string, string[]>;
   private readonly autoIntake: boolean;
   private readonly embedder: Embedder | undefined;
   private readonly now: () => Date;
@@ -252,6 +263,8 @@ export class Shelf {
 
   constructor(config: ShelfConfig = {}) {
     const env = process.env;
+    this.workers = workerRules(config.workerRoles, config.workerPolicy);
+    this.names = aliases(config.searchAliases ?? env.TABOR_SEARCH_ALIASES);
     this.db = new DatabaseSync(config.path ?? env.TABOR_DB ?? ":memory:");
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.now = config.now ?? (() => new Date());
@@ -368,7 +381,7 @@ export class Shelf {
    */
   ownerActorFor(keyName: string): Actor | null {
     const actor = this.actorFor(keyName);
-    return actor && this.isOwner(actor) ? actor : null;
+    return actor && !this.workers.bound(keyName) && this.isOwner(actor) ? actor : null;
   }
 
   /** Reconstitute a live key identity from a server-side hashed capability row, never from a caller's key name. With
@@ -1041,12 +1054,17 @@ export class Shelf {
       if (filters.kind === "page" || (!filters.kind && this.pageRead(actor) === "own")) return this.searchPages(actor, q, mode, filters, n);
       const f = this.readFilter(actor, filters);
       const depth = 200;
-      const word = mode === "meaning" ? [] : this.wordRanks(q, f, depth);
+      const word = mode === "meaning" ? [] : this.wordRanks(q, f, depth, this.readsShelf(actor));
       const meaning: Ranked[] = mode === "word" || !queryVec ? [] : this.meaningRanks(queryVec, f, depth);
       // Direct search includes all readable pages. Automatic context remains curated.
       const rf = mode === "meaning" || filters.kind !== undefined ? null
         : scope === "context" ? this.refFilter(actor, filters) : this.pageFilter(actor, filters, false, "search");
-      const refs = rf ? this.wordRanks(q, rf, depth).map(h => ({ ...h, page: true as const })) : [];
+      const matches = rf ? this.wordRanks(q, rf, depth, this.readsShelf(actor)) : [];
+      if (mode === "hybrid" && !word.length && !matches.length) {
+        word.push(...similar(this.db, f, q));
+        if (rf) matches.push(...similar(this.db, rf, q));
+      }
+      const refs = matches.map(h => ({ ...h, page: true as const }));
       const words = this.mergeWordRanks(q, word, refs);
       let ranked: Ranked[];
       if (mode === "word") ranked = words;
@@ -1067,12 +1085,13 @@ export class Shelf {
       const ids = this.idsBySeq(itemTop.map((h) => h.seq));
       const pageTop = top.filter((h) => h.page).map((h) => h.seq);
       const pages = new Map(this.hydratePages(pageTop, actor).map((it, i) => [pageTop[i]!, it]));
-      const snippets = new Map(word.map((w) => [w.seq, w.snippet]));
-      const pageSnippets = new Map(refs.map(h => [h.seq, h.snippet]));
+      const snippets = new Map(word.map(w => [w.seq, w]));
+      const pageSnippets = new Map(refs.map(h => [h.seq, h]));
       const hits: SearchHit[] = top.map((h) => {
         const item = h.page ? pages.get(h.seq)! : items.get(ids.get(h.seq)!)!;
-        const snippet = (h.page ? pageSnippets : snippets).get(h.seq);
-        return { item, score: h.score, ...(snippet ? { snippet } : {}) };
+        const match = (h.page ? pageSnippets : snippets).get(h.seq);
+        const snippet = match?.snippet;
+        return { item, score: h.score, ...(snippet ? { snippet } : {}), ...(match?.evidence ? { evidence: true } : {}) };
       });
       return { mode, hits, total: ranked.length, ...(mode === "hybrid" && !this.embedder ? { meaningUnavailable: true as const } : {}) };
     });
@@ -1114,16 +1133,39 @@ export class Shelf {
     }));
   }
 
+  studyDraft(actor: Actor, id: string) {
+    const row = this.db.prepare("SELECT key_name FROM pages WHERE id=? AND type='research'").get(id);
+    if (!this.savesPages(actor) || row?.key_name !== actor.keyName)
+      throw new ShelfError("forbidden", "Only the original research key can edit this study.");
+    const page = this.getPage({ actor, id });
+    if (page?.doc?.type !== "research") throw new ShelfError("not-found", "Study unavailable.");
+    return { draft: page.doc, version: page.version };
+  }
+
+  checkStudyImages(actor: Actor, page: Extract<WorkerPage, { type: "research" }>, bases: readonly string[]) {
+    if (!this.savesPages(actor)) throw new ShelfError("forbidden", "Page permission required.");
+    for (const image of [...(page.body.figures ?? []), ...(page.body.cover ? [page.body.cover] : [])]) {
+      const id = localMediaId(image.image, bases);
+      if (!id || !this.db.prepare("SELECT 1 FROM page_media WHERE id=? AND key_name=?").get(id, actor.keyName))
+        throw new ShelfError("invalid", "Use a Shelf image uploaded with this key.");
+    }
+  }
+
   /** Accepts exactly the tagged worker contract. No body text is ever used as instructions. */
-  saveTypedPage(input: { actor: Actor; page: unknown; id?: string; mediaBases?: readonly string[] }): PageRecord {
+  saveTypedPage(input: { actor: Actor; page: unknown; id?: string; expectedVersion?: number; mediaBases?: readonly string[] }): PageRecord {
     return this.call(input.id ? "page.republish" : "page.save", input.actor, input.id ?? null, (setItem) => this.tx(() => {
       if (!this.savesPages(input.actor)) throw new ShelfError("forbidden", "this key can't save pages (shelf:page)");
+      if (input.expectedVersion !== undefined) {
+        if (!input.id || this.studyDraft(input.actor, input.id).version !== input.expectedVersion)
+          throw new ShelfError("conflict", "Study changed. Read it again before editing.");
+      }
       const error = pageDocError(input.page);
       if (error) throw new ShelfError("invalid", error);
       const page = input.page as WorkerPage;
       let refs: TypedMediaRef[] = [];
       if (page.type === "research") {
         refs = (page.body.figures ?? []).map((f, i) => ({ url: f.image, block: `body/figures/${i}/image`, kind: "image" }));
+        if (page.body.cover) refs.push({ url: page.body.cover.image, block: "body/cover/image", kind: "image" });
       } else if (page.type === "concept") {
         if (typeof page.body.figure.image === "string") refs = [{ url: page.body.figure.image, block: "body/figure/image", kind: "image" }];
         else if (typeof page.body.figure.clip === "string") refs = [{ url: page.body.figure.clip, block: "body/figure/clip", kind: "clip" }];
@@ -1368,6 +1410,7 @@ export class Shelf {
       params.push(...p);
     };
     add("1");
+    if (filters.linkedIds) add("p.id IN (SELECT value FROM json_each(?))", JSON.stringify(filters.linkedIds));
     if (read === "own") add("p.key_name = ?", actor.keyName);
     if (filters.state !== undefined) {
       if (!Array.isArray(filters.state) || filters.state.length < 1 || !filters.state.every((s) => ALL_STATES.includes(s))) throw new ShelfError("invalid", "state: suggested, kept or tossed");
@@ -1402,13 +1445,15 @@ export class Shelf {
   private searchPages(actor: Actor, q: string, mode: SearchResult["mode"], filters: Filters, n: number): SearchResult {
     const w = this.pageFilter(actor, filters);
     if (mode === "meaning") return { mode, hits: [], total: 0 };
-    const rows = this.wordRanks(q, w, 200);
+    const rows = this.wordRanks(q, w, 200, this.readsShelf(actor));
+    if (!rows.length && mode === "hybrid") rows.push(...similar(this.db, w, q));
     const top = rows.slice(0, n);
     const items = new Map(this.hydratePages(top.map((r) => r.seq), actor).map((it, i) => [top[i]!.seq, it]));
     const hits: SearchHit[] = top.map((r, i) => ({
       item: items.get(r.seq)!,
       score: mode === "hybrid" ? 1 / (RRF_K + i + 1) : r.score,
       ...(r.snippet ? { snippet: r.snippet } : {}),
+      ...(r.evidence ? { evidence: true } : {}),
     }));
     return { mode, hits, total: rows.length };
   }
@@ -2450,6 +2495,7 @@ export class Shelf {
     };
     if (!this.isOwner(actor)) add(NON_OWNER_READ);
 
+    if (filters.linkedIds) add("i.id IN (SELECT value FROM json_each(?))", JSON.stringify(filters.linkedIds));
     const states = filters.state ?? (anyState ? ALL_STATES : DEFAULT_STATES);
     if (!Array.isArray(states) || states.length < 1 || !states.every((s) => ALL_STATES.includes(s))) throw new ShelfError("invalid", "state: suggested, kept or tossed");
     add(`i.state IN (${states.map(() => "?").join(", ")})`, ...states);
@@ -2732,7 +2778,7 @@ export class Shelf {
         `SELECT rowid FROM ${index} WHERE ${index} MATCH ? AND rowid IN (${ids.map(() => "?").join(",")})`
       ).all(terms.join(" AND "), ...ids).map((r) => r.rowid as number));
       return hits.map((h, i) => {
-        const allTerms = complete?.has(h.seq) ?? false;
+        const allTerms = h.allTerms || (complete?.has(h.seq) ?? false);
         return { ...h, allTerms, score: Number(allTerms) + 1 / (RRF_K + i + 1) };
       });
     };
@@ -2740,7 +2786,7 @@ export class Shelf {
   }
 
   /** Both indexes use the same tokenization and rank sign. Only explicit page searches may quote study text. */
-  private wordRanks(q: string, filter: Where | PageWhere, depth: number): Array<{ seq: number; score: number; snippet: string }> {
+  private wordRanks(q: string, filter: Where | PageWhere, depth: number, notes: boolean): Match[] {
     const tokens = searchTerms(q);
     if (tokens.length === 0) return [];
     const match = tokens.join(" OR ");
@@ -2753,7 +2799,17 @@ export class Shelf {
     const rows = this.db.prepare(`SELECT f.rowid AS seq, bm25(${index}) AS rank, ${snippet} AS snip
       FROM ${index} f JOIN ${source} WHERE ${index} MATCH ? AND ${filter.sql} ORDER BY rank LIMIT ?`)
       .all(match, ...filter.params, depth) as Row[];
-    return rows.map((r) => ({ seq: r.seq as number, score: -(r.rank as number), snippet: r.snip as string }));
+    const name = q.trim().toLowerCase();
+    const ids = ULID_PATTERN.test(name.toUpperCase()) ? [name.toUpperCase()] : this.names.get(name) ?? [];
+    const exact = identities(this.db, filter, ids);
+    const current = notes ? additions(this.db, filter, tokens, depth) : [];
+    const ranked = new Map<number, Match>();
+    for (const hit of [...exact, ...current]) ranked.set(hit.seq, hit);
+    for (const r of rows) {
+      const seq = Number(r.seq);
+      if (!ranked.has(seq)) ranked.set(seq, { seq, score: -Number(r.rank), snippet: String(r.snip) });
+    }
+    return [...ranked.values()].slice(0, depth);
   }
 
   private meaningRanks(queryVec: Float32Array, f: Where, depth: number): Array<{ seq: number; score: number }> {

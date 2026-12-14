@@ -1,0 +1,45 @@
+{
+  "profile": "ui-walk",
+  "start": 3,
+  "expandTo": 8,
+  "maxEvidenceBytes": 1800,
+  "maxExtraRecords": 1,
+  "roles": {
+    "enrichment": [
+      "metadata.update"
+    ],
+    "digest": [
+      "digest.forClaim"
+    ],
+    "boardPlanner": [
+      "board.propose"
+    ],
+    "janitor": [
+      "board.fileApproved"
+    ],
+    "editor": [
+      "edition.saveCurrent"
+    ],
+    "conventionChecker": [
+      "checks.report"
+    ],
+    "wikiIndexer": [
+      "links.suggest"
+    ],
+    "calibrator": [
+      "policy.suggest"
+    ],
+    "reader": [
+      "context.read",
+      "source.read"
+    ],
+    "reviewer": [
+      "source.read",
+      "verdict.return"
+    ],
+    "coordinator": [
+      "addition.submit"
+    ]
+  },
+  "policyVersion": 2
+}

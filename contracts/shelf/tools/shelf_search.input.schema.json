@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://contracts.tabor-shelf.invalid/shelf/v1/tools/shelf_search.input.schema.json",
   "title": "ShelfSearchInput",
-  "description": "Search all readable links, clips, notes, research evidence, reports, comparisons, concepts and prototypes together. Omit kind for everything. Pages match by words in default hybrid and word modes. Mixed results preview long pages. Use shelf_get to read the full result.",
+  "description": "Search all readable links, clips, notes, research evidence, reports, comparisons, concepts and prototypes together. Omit kind for everything. Pages match by words in default hybrid and word modes. Search also checks current additions and configured aliases. Hybrid can suggest similar names when words miss. Mixed results preview long pages. Use shelf_get to read the full result.",
   "x-schemaVersion": 1,
   "x-scope": "shelf:read",
   "type": "object",
@@ -82,6 +82,21 @@
       "maximum": 50,
       "default": 10,
       "description": "At most this many hits. Default 10."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Only sources linked to this active subject ID, name or alias."
+    },
+    "subjectKind": {
+      "enum": [
+        "project",
+        "area",
+        "company",
+        "concept"
+      ],
+      "description": "Only sources linked to this kind of active subject."
     }
   }
 }

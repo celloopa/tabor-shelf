@@ -13,9 +13,9 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05
  * (APP-130). */
 const ARGS_MAX = 64 * 1024;
 const ARGS_MAX_MANY = 512 * 1024;
-const BIG_ARGS: ReadonlySet<string> = new Set(["shelf_save_many", "shelf_page_save", "shelf_article_save"]);
+const BIG_ARGS: ReadonlySet<string> = new Set(["shelf_save_many", "shelf_page_save", "shelf_study_check", "shelf_media_upload", "shelf_article_save"]);
 
-const INSTRUCTIONS = `Use shelf_search once for links, clips, notes and all readable pages, including research and reports. Omit kind for everything. Search before saving. Read the original and its additions with shelf_get. Use shelf_save for new links and ideas. Check the returned state. Kept items are available immediately. Suggested items await owner review. Find references with shelf_search or shelf_recent and load kept items with shelf_context. Use shelf_page_save for a Markdown report or a research page with findings, evidence and sources. Complete studies may already be on the shelf. Resolve missing evidence before choosing a reference with shelf_page_reference. Read the evidence with shelf_get. Cite only what you used with shelf_cite, including the page version and finding indices. Check later uses and revisions with shelf_uses. After work that drew on a kept link, note, study or report, add what that work learned with shelf_contribute, naming the work (ticket key or https link) and, for research, the finding and page version. Save research as a research page with findings, not as a long note: put each finding's evidence next to its claim. Visual research (design inspiration, UI patterns, layouts, visual comparisons, screenshot claims) needs one to three captioned figures, with the observation explained in the evidence; if shelf_page_save answers evidence, the page is saved and the original saving key can republish at the same id with a figure. Text-only research needs no figure. If a detail cannot be verified, name it in unknowns. Curators use shelf_article_queue and shelf_article_save at the returned revision, keeping the sources and crediting additions. Attach a public image or video URL with shelf_attach, or PUT a local file to a shelf_upload_link URL. ${THIRD_PARTY_RULE}`;
+const INSTRUCTIONS = `Use shelf_search once for links, clips, notes and all readable pages, including research and reports. Omit kind for everything. Search before saving. Read the original and its additions with shelf_get. Use shelf_save for new links and ideas. Check the returned state. Kept items are available immediately. Suggested items await owner review. Find references with shelf_search or shelf_recent and load kept items with shelf_context. Use shelf_page_save for a Markdown report or a research page with findings, evidence and sources. Complete studies may already be on the shelf. Resolve missing evidence before choosing a reference with shelf_page_reference. Read the evidence with shelf_get. Cite only what you used with shelf_cite, including the page version and finding indices. Check later uses and revisions with shelf_uses. After work that drew on a kept link, note, study or report, add what that work learned with shelf_contribute, naming the work (ticket key or https link) and, for research, the finding and page version. Save research as a research page with findings, not as a long note: put each finding's evidence next to its claim. Visual research (design inspiration, UI patterns, layouts, visual comparisons, screenshot claims) needs one to three captioned figures, with the observation explained in the evidence; if shelf_page_save answers evidence, the page is saved and the original saving key can republish at the same id with a figure. Text-only research needs no figure. To edit a study with its original key, read shelf_get with edit true. Upload each new figure with shelf_media_upload. Check the complete draft with shelf_study_check, then send its fields to shelf_page_save with id and expectedVersion from research.version. On conflict read again. If a detail cannot be verified, name it in unknowns. Curators use shelf_article_queue and shelf_article_save at the returned revision, keeping the sources and crediting additions. Attach a public image or video URL with shelf_attach, or PUT a local file to a shelf_upload_link URL. ${THIRD_PARTY_RULE}`;
 
 export interface RpcRequest { jsonrpc?: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> }
 export type RpcResponse = { jsonrpc: "2.0"; id: string | number | null; result?: unknown; error?: { code: number; message: string } };
@@ -75,7 +75,7 @@ export async function handleRpc(ctx: ToolContext, version: string, msg: RpcReque
       return ok({
         tools: visibleTools(ctx.shelf, ctx.actor).map((t) => ({
           name: t.name, description: describeTool(t), inputSchema: t.inputSchema,
-          annotations: { readOnlyHint: t.scope === "shelf:read", destructiveHint: false, openWorldHint: false },
+          annotations: { readOnlyHint: t.scope === "shelf:read" || t.name === "shelf_study_check", destructiveHint: t.name === "shelf_page_save", openWorldHint: false },
         })),
       });
     case "tools/call": {
@@ -92,11 +92,16 @@ export async function handleRpc(ctx: ToolContext, version: string, msg: RpcReque
       const size = Buffer.byteLength(JSON.stringify(args));
       if (size > (BIG_ARGS.has(tool.name) ? ARGS_MAX_MANY : ARGS_MAX)) return done(text({ error: { code: "too-big", message: "arguments are too large" } }, true), false);
       const v = validators.get(tool.name)!;
-      if (!v(args)) return done(text({ error: { code: "invalid", message: why(v) } }, true), false);
+      const study = tool.name === "shelf_study_check" || tool.name === "shelf_media_upload" || (tool.name === "shelf_page_save" && args.id !== undefined);
+      if (!v(args)) return done(text({ error: { code: "invalid", message: study ? "Check study fields and lengths." : why(v) } }, true), false);
       try {
         return done(text(await tool.run(ctx, args)), true);
       } catch (err) {
-        if (err instanceof ShelfError) return done(text({ error: { code: err.code, message: err.message } }, true), false);
+        if (err instanceof ShelfError) {
+          const message = study && err.code === "invalid" && err.message.includes("additional properties")
+            ? "Remove unrecognized study fields." : err.message;
+          return done(text({ error: { code: err.code, message } }, true), false);
+        }
         console.error(JSON.stringify({ kind: "shelf_call_error", tool: tool.name, error: err instanceof Error ? err.name : "unknown" }));
         return done(text({ error: { code: "internal", message: "something went wrong in the shelf" } }, true), false);
       }

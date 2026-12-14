@@ -306,7 +306,7 @@ test('APP-120: shelf_page_save takes a typed research page over MCP and answers 
   const r = await h.call('worker', 'shelf_page_save', research);
   assert.equal(r.isError, false, JSON.stringify(r.out ?? r.rpcError));
   assertResult('shelf_page_save', r.out);
-  assert.deepEqual(Object.keys(r.out).sort(), ['id', 'ticket', 'url']);
+  assert.deepEqual(Object.keys(r.out).sort(), ['id', 'ticket', 'url', 'version']);
   assert.equal(r.out.url, `https://shelf.example.com/shelf/p/${r.out.id}`);
   assert.equal(r.out.ticket, 'APP-291');
   const stored = h.shelf.db.prepare('SELECT type, provider, key_name, doc FROM pages WHERE id=?').get(r.out.id) as any;
@@ -371,4 +371,34 @@ test('APP-120 regression: legacy POST and PUT without type refuse research field
   const meta = await (await h.get(p.id)).json() as any;
   assert.equal(meta.version, 1); assert.equal(meta.type, 'report');
   h.app.page.shutdown(); h.shelf.close();
+});
+
+test("research keeps cover attribution separate, exposes only a flag for HTML and renders it once", async () => {
+  const h = setup();
+  try {
+    const p = structuredClone(typedFixtures.find(f => f.type === "research")!);
+    p.body.cover = { image: "https://images.example.com/cover.png", caption: "Illustration of a mixer", createdWith: "gemini" };
+    p.body.figures = [{ image: "https://images.example.com/wave.png", caption: "Measured waveform", createdWith: "local" }];
+    p.body.embedHtml = "<details><summary>Show counts</summary><p>37 added & 156 removed</p></details>";
+    const result = await h.publish(p);
+    assert.equal(result.status, 201);
+    const { id } = await result.json() as { id: string };
+    const html = await (await h.app.request("/shelf/p/" + id, { headers: { cookie: h.cookie } })).text();
+    assert.equal(html.split("cover.png").length, 2);
+    assert.ok(html.includes("<details><summary>Show counts</summary><p>37 added &amp; 156 removed</p></details>"));
+    const { out } = await h.call("reader", "shelf_get", { id });
+    assertResult("shelf_get", out);
+    assert.deepEqual(out.research.cover, p.body.cover);
+    assert.equal(out.research.figures[0].createdWith, "local");
+    assert.equal(out.research.hasEmbed, true);
+    assert.ok(!JSON.stringify(out).includes("<details>"));
+    for (const embedHtml of ["<script>alert(1)</script>", "<p onclick=x>test</p>", "<details></table>", "<img src=x>", "<a href=x>go</a>", "<svg/onload=x>"]) {
+      assert.match(pageDocError({ ...p, body: { ...p.body, embedHtml } })!, /embedHtml/);
+    }
+    p.body.cover.image = p.body.figures[0]!.image;
+    assert.match(pageDocError(p)!, /distinct cover/);
+  } finally {
+    h.app.page.shutdown();
+    h.shelf.close();
+  }
 });

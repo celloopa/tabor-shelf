@@ -29,7 +29,7 @@ test("migration 15 applies once over a version-14 shelf, and its rows are append
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
   for (const m of MIGRATIONS.filter((m) => m.version <= 14)) { db.exec(m.sql); db.prepare("INSERT INTO schema_migrations VALUES (?, ?, ?)").run(m.version, m.name, "2026-12-01"); }
-  assert.deepEqual(migrate(db), [15, 16, 17]);
+  assert.deepEqual(migrate(db), [15, 16, 17, 18, 19, 20]);
   assert.deepEqual(migrate(db), []);
   const r = "a".repeat(64);
   const ins = db.prepare(`INSERT INTO article_editions (source_kind, source_id, revision, title, summary, markdown, changes, by, key_name, at) VALUES (?,?,?,?,?,?,?,?,?,?)`);

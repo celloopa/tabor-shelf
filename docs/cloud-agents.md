@@ -1,13 +1,12 @@
 # Connect a cloud agent
 
-**Experimental.** These steps describe the expected OAuth flow. End-to-end testing with hosted clients is still pending. Keep the shelf local if you only need a client on your computer.
-
-Cloud clients connect to your shelf from their own servers. You paste your shelf's `/mcp`
+Claude.ai, ChatGPT and Gemini's app connect to your shelf from their own servers. You paste your shelf's `/mcp`
 address into the app's connector form, and your browser opens your shelf's own page asking
 **Let "…" use your shelf?** You press **Allow**. No key is copied anywhere.
 
 After that the app works like any other agent on your shelf. It can search and read your shared items, and its saves
-wait in **New saves** as suggestions by default. It cannot read private or tossed links and ideas. Shelf readers can search and open research pages and reports, including pages you have not selected. Keep sensitive material out of those pages. You can disconnect it at any time.
+wait in **New saves** as suggestions. It never sees private or tossed items, and it can't review, keep, toss or mark
+anything private. You can disconnect it at any time.
 
 Cloud apps refuse `localhost`, so your shelf first needs a public HTTPS address on port 443: a tunnel.
 

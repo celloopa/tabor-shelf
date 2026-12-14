@@ -1,3 +1,8 @@
+import { studyError } from "../store/study-check.ts";
+import type { WorkerPage } from "../store/page-doc.ts";
+import { verifyHandoff } from "../server/handoff.ts";
+import { Wiki, manageWiki, readWiki, suggestWiki } from "../server/wiki.ts";
+import { bytes } from "../store/workers.ts";
 import type { ItemFiles } from "../store/files.ts";
 // The shelf's MCP tools: thin adapters over the store (src/store). Every rule (who may write, review or see what;
 // dedupe; states; imports) is the store's, and every read goes through its one read filter. A tool here only shapes
@@ -48,7 +53,7 @@ type Run = (ctx: ToolContext, args: Args) => unknown | Promise<unknown>;
 /** Tools whose result carries saved third-party text; their descriptions say so. */
 const CARRIES_THIRD_PARTY: ReadonlySet<ShelfToolName> = new Set([
   "shelf_save", "shelf_save_many", "shelf_search", "shelf_get", "shelf_recent", "shelf_tag", "shelf_set_visibility", "shelf_context",
-  "shelf_board_items", "shelf_uses", "shelf_keys", "shelf_article_queue",
+  "shelf_wiki", "shelf_wiki_manage", "shelf_board_items", "shelf_uses", "shelf_keys", "shelf_article_queue",
 ]);
 
 const isOwner = (shelf: Shelf, actor: Actor) => actor.scopes.includes("shelf:owner") && actor.handle === shelf.ownerHandle;
@@ -57,6 +62,7 @@ const isOwner = (shelf: Shelf, actor: Actor) => actor.scopes.includes("shelf:own
  * the janitor's curate tools the owner or a key holding shelf:curate that may read the shelf, and for shelf_page_save
  * any key the store lets save pages. A shelf:page key can search and get only its own pages. */
 export function reaches(shelf: Shelf, actor: Actor, tool: Pick<ShelfTool, "scope" | "name">): boolean {
+  if (!shelf.workers.allows(actor.keyName, tool.name)) return false;
   if (tool.scope === "shelf:owner") return isOwner(shelf, actor);
   if (tool.scope === "shelf:curate") return isOwner(shelf, actor) || (actor.scopes.includes("shelf:curate") && shelf.accessLevel(actor) !== "none");
   if (tool.scope === "shelf:page") return shelf.savesPages(actor);
@@ -201,22 +207,41 @@ function compact(shelf: Shelf, item: ShelfItem, includeDigest = false): ContextI
   };
 }
 
+function subjectFilter(ctx: ToolContext, a: Args) {
+  if (!a.subject && !a.subjectKind) return {};
+  if (ctx.shelf.accessLevel(ctx.actor) === "none") return { linkedIds: [] };
+  const wiki = new Wiki(ctx.shelf);
+  const view = wiki.view(ctx.actor, false, { subject: a.subject, kind: a.subjectKind });
+  return { linkedIds: [...new Set([...view.sources.values()].map(source => source.id))] };
+}
+
 async function context(ctx: ToolContext, a: Args) {
-  const limit: number = a.limit ?? 20;
-  const base = { state: ["kept"] as const, ...(a.topic ? { topic: a.topic } : {}) };
+  const policy = ctx.shelf.workers.policy;
+  const focused = a.profile === policy.profile || ctx.shelf.workers.bound(ctx.actor.keyName);
+  const limit: number = focused ? Math.min(a.limit ?? policy.start, policy.expandTo) : a.limit ?? 20;
+  const base = { ...subjectFilter(ctx, a), state: ["kept"] as const, ...(a.topic ? { topic: a.topic } : {}) };
+  const passages = new Map<string, string>();
   const fetch = async (extra: Args): Promise<ShelfItem[]> => a.q
-    ? (await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...base, ...extra, limit }, "context")).hits.map((h) => h.item)
+    ? (await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...base, ...extra, limit }, "context")).hits.map((h) => {
+        if (h.evidence && h.snippet) passages.set(h.item.id, h.snippet);
+        return h.item;
+      })
     : ctx.shelf.recent({ actor: ctx.actor, ...base, ...extra, limit }).items;
   const lists = a.for ? [await fetch({ for: a.for }), await fetch({ taggedTo: a.for }), await fetch({})] : [await fetch({})];
   const seen = new Set<string>();
   const items: ContextItem[] = [];
+  let limited = false;
   for (const it of lists.flat()) {
     if (items.length >= limit || seen.has(it.id) || it.state !== "kept") continue;
     seen.add(it.id);
-    items.push(compact(ctx.shelf, it, a.includeDigest === true));
+    const passage = passages.get(it.id);
+    const record = { ...compact(ctx.shelf, it, a.includeDigest === true), ...(passage ? { passage } : {}) };
+    if (focused && bytes([...items, record]) > policy.maxEvidenceBytes) { limited = true; break; }
+    items.push(record);
   }
   const pageFields = items.some((i) => i.kind === "page") ? ["answer"] : [];
-  return { items, thirdParty: thirdParty([...pageFields, "title", "description", "why", "digest.data.hook", "digest.data.beats", "digest.data.transcript", "digest.data.onScreenText", "digest.data.format", "digest.data.whyItWorks"]) };
+  return { items, ...(focused ? { calibration: { policyVersion: policy.policyVersion, bytes: bytes(items),
+    expanded: items.length > policy.start, limited } } : {}), thirdParty: thirdParty([...pageFields, ...(passages.size ? ["passage"] : []), "title", "description", "why", "digest.data.hook", "digest.data.beats", "digest.data.transcript", "digest.data.onScreenText", "digest.data.format", "digest.data.whyItWorks"]) };
 }
 
 // ---------------------------------------------------------------- pages (APP-72)
@@ -236,14 +261,23 @@ export function markdownPageError(a: Args): string | null {
   return null;
 }
 
+function checkStudy(ctx: ToolContext, page: unknown) {
+  const error = studyError(page);
+  if (error) throw new ShelfError("invalid", error);
+  ctx.shelf.checkStudyImages(ctx.actor, page as Extract<WorkerPage, { type: "research" }>, ctx.mediaBases ?? []);
+}
+
 /** Saves a page and answers its id and link (the shelf's public address, then /p/<id>). A typed research page goes
  *  through the store's saveTypedPage, which checks the whole WorkerPage contract, its media and the saving key; the MCP
  *  server already caps this tool's arguments at 512 KiB. */
-export function savePage(ctx: ToolContext, a: Args): { id: string; url: string; ticket?: string } {
+export function savePage(ctx: ToolContext, a: Args): { id: string; url: string; ticket?: string; version?: number } {
   if (a.type !== undefined) {
     if (a.type !== "research") throw new ShelfError("invalid", "type: research, or leave it out for Markdown");
-    const p = ctx.shelf.saveTypedPage({ actor: ctx.actor, page: a, ...(ctx.mediaBases ? { mediaBases: ctx.mediaBases } : {}) });
-    return { id: p.id, url: ctx.pageUrl ? ctx.pageUrl(p.id) : `/p/${p.id}`, ...(p.ticket ? { ticket: p.ticket } : {}) };
+    const { id, expectedVersion, ...page } = a;
+    if ((id === undefined) !== (expectedVersion === undefined)) throw new ShelfError("invalid", "Provide id and expectedVersion together.");
+    if (id !== undefined) checkStudy(ctx, page);
+    const p = ctx.shelf.saveTypedPage({ actor: ctx.actor, page, id, expectedVersion, ...(ctx.mediaBases ? { mediaBases: ctx.mediaBases } : {}) });
+    return { id: p.id, version: p.version, url: ctx.pageUrl ? ctx.pageUrl(p.id) : `/p/${p.id}`, ...(p.ticket ? { ticket: p.ticket } : {}) };
   }
   const shape = markdownPageError(a);
   if (shape) throw new ShelfError("invalid", shape);
@@ -269,7 +303,7 @@ const RUN: Record<ShelfToolName, Run> = {
   shelf_save: async (ctx, a) => ({ ...(await saveOne(ctx, a)), thirdParty: thirdParty() }),
   shelf_save_many: saveMany,
   shelf_search: async (ctx, a) => {
-    const r = await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...(a.mode ? { mode: a.mode } : {}), ...pacificFilters(pick(a, READ_FILTER_KEYS)) });
+    const r = await ctx.shelf.search({ actor: ctx.actor, q: a.q, ...subjectFilter(ctx, a), ...(a.mode ? { mode: a.mode } : {}), ...pacificFilters(pick(a, READ_FILTER_KEYS)) });
     return {
       mode: r.mode,
       hits: r.hits.map(({ item, score, snippet }) => ({
@@ -287,20 +321,26 @@ const RUN: Record<ShelfToolName, Run> = {
   shelf_get: (ctx, a) => {
     const item = ctx.shelf.get({ actor: ctx.actor, id: a.id });
     if (!item) return { id: a.id, notFound: true, thirdParty: thirdParty() };
+    if (a.handoff && (a.finding !== undefined || item.kind !== "page")) throw new ShelfError("invalid", "Use a whole walkthrough for a handoff.");
+    if (a.edit && (a.finding !== undefined || a.handoff || !ctx.shelf.workers.allows(ctx.actor.keyName, "shelf_page_save")))
+      throw new ShelfError("invalid", "Request a whole study with the original editing key.");
+    const edit = a.edit ? ctx.shelf.studyDraft(ctx.actor, a.id) : undefined;
+    const handoff = a.handoff ? { handoff: verifyHandoff(ctx.shelf, ctx.actor, a.id, a.handoff) } : {};
     let additions = workNotes(ctx.shelf, ctx.actor, item.id);
     if (item.kind === "page") {
       const research = readResearch(ctx.shelf, ctx.actor, item.id, a.finding);
       // One finding: only the notes on the whole page and those whose finding is that finding now, exactly.
       if (research && a.finding !== undefined) additions = additions.filter((n) => n.finding === undefined || n.currentIndex === a.finding);
       const fields = additions.length ? ["additions.text", "additions.work"] : [];
-      if (research) return { item, research, ...(additions.length ? { additions } : {}), thirdParty: partyFor([item], [...RESEARCH_FIELDS, ...fields]) };
+      if (edit && edit.version !== research?.version) throw new ShelfError("conflict", "Study changed. Read it again before editing.");
+      if (research) return { item, research, ...(edit ? { draft: edit.draft } : {}), ...handoff, ...(additions.length ? { additions } : {}), thirdParty: partyFor([item], [...RESEARCH_FIELDS, ...(a.edit ? ["draft"] : []), ...(research.practice ? ["research.practice"] : []), ...fields]) };
     }
     const notes = additions.length ? { additions } : {};
     const fields = additions.length ? ["additions.text", "additions.work"] : [];
     if (a.finding !== undefined) throw new ShelfError("invalid", "finding: only on a research page");
     // Opening an item handed to this key's handle picks it up (spec part 17); an item handed to no one records nothing.
     // The note is a side effect: if it fails, the read still answers, and the log names the item by id only.
-    if (item.kind !== "page") {
+    if (item.kind !== "page" && !ctx.shelf.workers.bound(ctx.actor.keyName)) {
       try {
         ctx.shelf.pickUp({ actor: ctx.actor, id: item.id, via: "get" });
       } catch (err) {
@@ -329,6 +369,18 @@ const RUN: Record<ShelfToolName, Run> = {
     }
     return { item: r.item, added: r.added, mentions, thirdParty: thirdParty() };
   },
+  shelf_study_check: (ctx, a) => {
+    checkStudy(ctx, a.page);
+    return { valid: true };
+  },
+  shelf_media_upload: async (ctx, a) => {
+    const base = ctx.mediaBases?.[0];
+    if (!base || !base.startsWith("https://")) throw new ShelfError("invalid", "Configure the HTTPS Shelf address before uploading figures.");
+    const bytes = Buffer.from(a.base64, "base64");
+    if (!bytes.length || bytes.toString("base64") !== a.base64) throw new ShelfError("invalid", "Send standard padded base64.");
+    const { id } = await ctx.shelf.uploadMedia({ actor: ctx.actor, bytes });
+    return { id, url: base + "/m/" + id };
+  },
   // The evidence check (APP-141) runs after the save and only adds a note; it never blocks or changes the page.
   shelf_page_save: (ctx, a) => {
     const r = savePage(ctx, a);
@@ -342,6 +394,9 @@ const RUN: Record<ShelfToolName, Run> = {
     return { item: r.item, changed: r.changed, thirdParty: thirdParty() };
   },
   shelf_context: context,
+  shelf_wiki: (ctx, a) => readWiki(ctx.shelf, ctx.actor, a),
+  shelf_wiki_manage: (ctx, a) => manageWiki(ctx.shelf, ctx.actor, a as Parameters<typeof manageWiki>[2]),
+  shelf_wiki_suggest: (ctx, a) => suggestWiki(ctx.shelf, ctx.actor, a as Parameters<typeof suggestWiki>[2]),
   shelf_keys: (ctx) => {
     // A connected app's key (part 16) carries its app; the app's name is its own words.
     const apps = new OAuthStore(ctx.shelf, Date.now).apps();

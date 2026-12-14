@@ -270,8 +270,6 @@ main:focus { outline: none; }
 
 /* ---------------------------------------------------------------- cards and walls */
 .wall { columns: 4 var(--w-card); column-gap: var(--s-4); }
-/* Defer distant groups. Retain their measured height when scrolling back. */
-.wall + .wall { content-visibility: auto; contain-intrinsic-block-size: auto 1600px; overflow-clip-margin: 8px; }
 .wall.tight { columns: 5 calc(var(--w-card) - var(--s-6)); column-gap: var(--s-3); }
 .card { break-inside: avoid; display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-5); border-radius: var(--r-2); transition: opacity var(--dur) ease, transform var(--dur) ease; touch-action: pan-y; }
 .card[draggable="true"] { cursor: grab; }
@@ -410,6 +408,8 @@ details.section > summary .h { font-weight: var(--fw-strong); }
 .ig .agent { font-weight: var(--fw-strong); }
 .ig ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; }
 .ic { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) 0; border-top: var(--line) solid var(--rule); }
+.ic-preview { flex: 0 0 min(22%, var(--size-mini)); aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--r-1); background: var(--sunken); }
+.ic-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ic .ict { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); overflow-wrap: anywhere; }
 .ic .ct { font-weight: var(--fw-mid); line-height: var(--lh-snug); }
 .ic.undone .ct { color: var(--muted); }
@@ -787,3 +787,24 @@ details:not([open]) > .article-toggle .when-open, details[open] > .article-toggl
 .pv-shot-ctl { display: inline-flex; align-items: center; padding: var(--line-2) var(--s-2); border-radius: var(--r-1); background: var(--primary); color: var(--on-primary); font-size: var(--fs-meta); line-height: var(--lh-tight); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-entry { display: flex; }
 .pv-live { width: 100%; }
+
+/* The same reference can be linked to several subjects. */
+.wiki { overflow-wrap: anywhere; }
+.wiki nav { display: flex; flex-wrap: wrap; gap: var(--s-2); font-size: var(--fs-14); color: var(--muted); }
+.wiki h1 { margin: var(--s-5) 0; font-size: var(--fs-28); }
+.wiki section { margin-bottom: var(--s-6); }
+.wiki .eyebrow { text-transform: uppercase; font: var(--fs-meta) var(--font-data); color: var(--res); }
+.wiki h2 { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-sub); }
+.wiki h2 a { text-decoration: none; }
+.wiki article { background: var(--raised); border-radius: var(--r-3); box-shadow: var(--sh-1); margin-bottom: var(--s-3); padding: var(--s-4); }
+.wiki h3 { font-size: var(--fs-18); }
+.wiki article p { margin: var(--s-2) 0 0; color: var(--muted); }
+.wiki blockquote { margin: var(--s-3) 0; border-left: var(--s-1) solid var(--accent); padding-left: var(--s-3); }
+.wiki article .wiki-note { padding: var(--s-3); background: var(--sunken); border-radius: var(--r-2); color: var(--ink); }
+.wiki article a { text-decoration-color: var(--rule-strong); }
+
+.sharing { overflow-wrap: anywhere; }
+.sharing form, .sharing label { display: grid; gap: var(--s-3); margin-block: var(--s-4); }
+.sharing textarea, .sharing input:not([type=checkbox]) { width: 100%; min-width: 0; background: var(--raised); color: var(--ink); border: var(--line) solid var(--rule-strong); padding: var(--s-3); font: inherit; border-radius: var(--r-2); }
+.sharing img { max-width: 100%; }
+.sharing button { justify-self: start; }

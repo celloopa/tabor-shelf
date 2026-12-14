@@ -9,6 +9,8 @@
   "additionalProperties": false,
   "required": ["title", "body"],
   "properties": {
+    "id": { "$ref": "../common.schema.json#/$defs/ulid", "description": "To revise your own research, supply its id and expectedVersion together with the whole document." },
+    "expectedVersion": { "type": "integer", "minimum": 1, "description": "The research version from shelf_get. On conflict, read again and reconcile changes." },
     "type": {
       "const": "research",
       "description": "Send research for a typed research page; leave it out for a Markdown report. Only research is accepted here."
@@ -31,7 +33,7 @@
       "description": "A research page's provider label. Only with type research."
     },
     "body": {
-      "description": "A Markdown report as text, up to 100,000 characters (headings, lists, tables, code and http(s) links render; raw HTML shows as text); or, with type research, the research body: findings (claim, evidence, source? as a zero-based index into sources), unknowns, sources? and up to 3 figures?.",
+      "description": "A Markdown report as text, up to 100,000 characters (headings, lists, tables, code and http(s) links render; raw HTML shows as text); or, with type research, the research body: findings (claim, evidence, source? as a zero-based index into sources), unknowns, sources?, cover?, embedHtml? and figures? (up to 3 images total, including cover).",
       "oneOf": [
         {
           "$ref": "../pages/page.schema.json#/$defs/research"
