@@ -140,7 +140,7 @@ https://tabor.cello.design/docs/#janitor
 
 You approve a set of boards once. The janitor can then file eligible references as they arrive. It leaves unmatched items for another pass.
 
-The janitor uses the Claude Agent SDK by default. The preview also supports Gemini Neon through Antigravity CLI on Linux. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
+The janitor uses the Claude Agent SDK by default. You can also use Gemini Neon through Antigravity CLI on Linux. Its model receives the material it needs for filing. Sign in to Claude Code, create a separate key with shelf:read and shelf:curate, and set TABOR_SHELF_URL and TABOR_JANITOR_KEY_FILE. Preview the proposal before submitting it. Approve the board set on your shelf before starting the filing loop. Model use counts against your plan.
 
 ```
 pnpm janitor propose --dry-run
@@ -376,6 +376,14 @@ List sources awaiting a reader edition.
 Required inputs · id, revision, title, summary, markdown, changes
 Save the edition against the current revision.
 
+### shelf_media_upload (page)
+Required inputs · base64
+Upload one study image with the author’s key. Use standard base64 and keep the decoded file at or below 384,000 bytes.
+
+### shelf_study_check (page)
+Required inputs · page
+Check the page, writing and figure ownership before saving. This check leaves the study unchanged.
+
 ## How do I add a result to an existing study?
 https://tabor.cello.design/docs/#extend
 
@@ -427,11 +435,7 @@ Read one item, its notes and its findings.
 ## How do I turn saved research into one article?
 https://tabor.cello.design/docs/#collect
 
-*Preview feature · Collect references*
-
 Open Collect on your shelf as the owner. Name the topics you want and use “including” for a name you want Tabor to check separately.
-
-Check your version. The current GitHub release covers saving, search and studies. These preview features need a newer build.
 
 Paste the example below into Collect and choose Create private draft. Open the private inventory to see which sources made it into the draft. In this example, a Blender guide might cover modeling while a private RAEA study stays in the inventory. Read the study before writing your own explanation.
 
@@ -442,18 +446,16 @@ If RAEA says “Missing from draft”, check the matching pages and their permis
 ## How can a friend read one article without signing in?
 https://tabor.cello.design/docs/#share
 
-*Preview feature · Share with a friend*
-
 Open the article and choose Make public to start a private draft. You can also open a draft from Collect. Anyone with the finished link can forward it.
 
 Edit the title and text, check each source and select only pictures you have permission to share. Choose Save and preview. Read the page as your friend will see it. Remove private details, confirm permission, then choose Make public and Copy link.
 
 Open the link in a signed-out window. Your friend should see only the article. If public links are off, the draft stays private. The person running your shelf needs to set up a separate HTTPS address for the reader.
 
+https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md#optional-public-article-links
+
 ## How do I update or turn off a shared link?
 https://tabor.cello.design/docs/#revoke
-
-*Preview feature · Update or revoke a link*
 
 Open Collect and choose the shared article. Your friend can still read the last version you published while you work on a correction.
 
@@ -464,11 +466,9 @@ Open the old link in a signed-out window. After revocation it should return 404.
 ## How do I link a project to its research?
 https://tabor.cello.design/docs/#wiki
 
-*Preview feature · Project wiki*
-
 The Field Notes demo links an editor design to a phone test. The same test appears under Reviewing edits. Open either subject to read the latest notes.
 
-Check for shelf_wiki in your agent’s tools. This preview needs a build with wiki support. The owner can define a project and pin a source with a reason. For a study, include its version and finding index. Open Wiki beside Connected apps to follow the links.
+Check for shelf_wiki in your agent’s tools. The owner can define a project and pin a source with a reason. For a study, include its version and finding index. Open Wiki beside Connected apps to follow the links.
 
 Find the project in Tabor. Show me the decision, the phone test and any corrections. Tell me which findings the manual cites.
 
@@ -495,8 +495,6 @@ Look up projects that cited this reference.
 ## How do I record a design decision and a UI walkthrough?
 https://tabor.cello.design/docs/#walk
 
-*Preview feature · Record a UI test*
-
 Use a case study for the alternatives and a walkthrough for what happened on a particular build. Keep both as research pages so a later test can cite the exact decision.
 
 In a build with practice records, open the case-study and walkthrough examples in skills/tabor-article/references. Replace the sample details. Give each option and step a finding and a captioned figure. Count from zero in the data and from one in the caption.
@@ -519,8 +517,6 @@ Record which references informed your work.
 
 ## How can an agent use the latest correction?
 https://tabor.cello.design/docs/#draft
-
-*Preview feature · Draft a project update*
 
 Search for words from the correction. In the demo, searching for earlier suggestion finds the phone test and Claude’s note about which edit survived.
 

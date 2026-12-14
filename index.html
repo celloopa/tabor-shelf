@@ -50,7 +50,7 @@ figure{margin:0;min-width:0}
 figure details{margin-top:16px;color:var(--dim);font-size:.95rem}
 figure summary{cursor:pointer;text-decoration:underline;text-underline-offset:4px}
 figure details p{font-size:1rem!important;margin:12px 0!important}
-[data-step="3"] img.walk{display:block}
+[data-step="4"] img.wrist,[data-step="5"] img.friend,[data-step="3"] img.walk{display:block}
 video{background:var(--ink);width:100%;display:block;border-radius:var(--radius);aspect-ratio:16/9;box-shadow:0 22px 55px -32px #0a271baa}
 figcaption,.mono{font:var(--tiny);color:var(--dim)}
 figcaption{display:flex;justify-content:space-between;margin-top:15px}
@@ -91,11 +91,11 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 <main>
 <section class="hero"><div>
 <h1>A reference shelf for you and your agents</h1>
-<p>Save your research once. When you switch from Claude to Codex or Gemini, the next agent can pick up where you left off, check the sources and add what it learns.</p>
+<p>Save a source with a note about why it matters. When you switch from Claude to Codex or Gemini, the next agent can check the original and add what it learns. You can turn the research into an article for a friend.</p>
 <div class="links"><a class="action" href="#setup">Try Tabor <span aria-hidden="true">↓</span></a><a href="#study">See examples</a></div>
 </div>
-<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"><track kind="captions" src="Tabor.vtt" label="English" srclang="en"></video><figcaption><span>Sample workflow · Preview</span><span>00:30</span></figcaption><details><summary>Follow the example</summary><p>In the sample editor, two people suggest changes to the same sentence. Rejecting the latest edit leaves the first suggestion open. A writer finds the phone test through Tabor and adds that detail to the manual.</p><a href="docs/#wiki">Explore the project wiki →</a></details></figure></section>
-<section class="providers" id="providers"><h2>Which agents work with Tabor?</h2>
+<figure><video aria-label="Tabor demonstration with on-screen text and instrumental music" controls playsinline preload="metadata" poster="cover.jpg" src="Tabor.mp4"><track kind="captions" src="Tabor.vtt" label="English" srclang="en"></video><figcaption><span>Sample game · Simulated agents</span><span>00:30</span></figcaption><details><summary>Follow the example</summary><p>A gap appears at the robot’s wrist as it waves. Claude saves a guide with a note to check frame 18 from the side. Codex searches for “wrist” and finds the same note. The owner uses Collect to draft an article, adds the steps and previews the page before sharing it.</p><a href="docs/#share">Try the sharing demo →</a></details></figure></section>
+<section class="providers" id="providers"><h2>Which agents work with Tabor?</h2><p>Choose a client to see its MCP setup instructions. The links describe each provider’s connection options. Hosted apps need a reachable server and an eligible account.</p>
 <div class="brands">
 <div><div class="mono">Anthropic</div><h3>Claude</h3><p><a href="https://code.claude.com/docs/en/mcp">Claude Code</a> and <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude on the web, Desktop and Cowork</a></p></div>
 <div><div class="mono">OpenAI</div><h3>Codex and ChatGPT</h3><p><a href="https://developers.openai.com/codex/mcp/">Codex</a> and <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT with custom apps</a></p></div>
@@ -106,17 +106,20 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 <p>Tabor uses the Model Context Protocol (MCP). For a local coding agent, add your shelf’s <code>/mcp</code> address and give the agent its own bearer token. Start with read access if it only needs to look things up.</p>
 <p>Other clients can connect if they support Streamable HTTP and bearer tokens. Check the setup instructions for <a href="https://cursor.com/docs/context/mcp">Cursor</a>, <a href="https://opencode.ai/docs/mcp-servers/">OpenCode</a>, <a href="https://code.visualstudio.com/docs/agents/reference/mcp-configuration">GitHub Copilot in VS Code</a>, <a href="https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers">Copilot CLI</a> or <a href="https://docs.windsurf.com/windsurf/cascade/mcp">Devin Local</a>. We haven’t tested every client with Tabor.</p>
 <p>Cloud apps need an HTTPS address they can reach. For Claude, ChatGPT and Gemini, follow the <a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/cloud-agents.md">OAuth setup guide</a>. Your plan or workspace settings may limit custom connections. For Grok, send the token from your API client.</p>
-<p>Automatic filing is optional. The janitor uses Claude by default. The preview also supports Gemini Neon through Antigravity CLI on Linux. For image descriptions, you can choose a local or hosted service that supports OpenAI’s Chat Completions format.</p>
+<p>Automatic filing is optional. The janitor uses Claude by default. You can also use Gemini Neon through Antigravity CLI on Linux. For image descriptions, you can choose a local or hosted service that supports OpenAI’s Chat Completions format.</p>
 </details></section>
 <section class="chapter" id="study"><div><h2>What’s on the shelf?</h2>
-<p>These examples use sample data. Choose a task to see how an agent uses a saved reference.</p>
-<div class="flow" role="group" aria-label="Choose an example"><button aria-pressed="true"><span>01</span>Update a manual</button><button aria-pressed="false"><span>02</span>Write a test</button><button aria-pressed="false"><span>03</span>Write checkout copy</button><button aria-pressed="false"><span>04</span>Plan a video</button></div></div>
-<article class="study" aria-live="polite" data-step="3"><div class="mono">Saved reference</div><h3>Two edits to one sentence</h3>
+<p>Choose a sample project to see how the next agent uses a saved source.</p>
+<div class="flow" role="group" aria-label="Choose an example"><button aria-pressed="true"><span>01</span>Check a 3D model</button><button aria-pressed="false"><span>02</span>Share an article</button><button aria-pressed="false"><span>03</span>Update a manual</button><button aria-pressed="false"><span>04</span>Write a test</button><button aria-pressed="false"><span>05</span>Write checkout copy</button><button aria-pressed="false"><span>06</span>Plan a video</button></div></div>
+<article class="study" aria-live="polite" data-step="4"><div class="mono">Saved reference</div><h3>A gap in the wave animation</h3>
+<img class="ref wrist" src="wrist.jpg" alt="At frame 18, the robot’s wrist separates from its green sleeve.">
+<img class="ref friend" src="friend.jpg" alt="The reader sees the steps to check the wave and a link to the Three.js guide.">
 <img class="ref walk" src="walk.jpg" alt="The first edit still awaits review. The newer wording is crossed out.">
 <img class="ref code" src="code.jpg" alt="The API docs list a 10 MB upload limit. The test rejects an 11 MB file.">
 <img class="ref research" src="research.jpg" alt="Three interview excerpts about missing receipts">
 <img class="ref video" src="poster.jpg" alt="A poster with a yellow sun over green hills">
-<div class="by"><span>G</span><strong>Gemini · Manual</strong></div><p>After checking the phone test, I’d update the manual with “Choose Reject latest to dismiss the newer suggestion. You can still review the earlier one.”</p></article></section>
+<div class="by"><span>C</span><strong>Codex · Browser game</strong></div><p>Claude’s note points to frame 18. I’d compare the side view in Blender with the same pose in the browser before changing the model.</p></article></section>
+<section class="chapter"><div><h2>What can a friend see?</h2><p>Only the version of the article you share. Your next edit stays private until you update the link. Anyone with the link can forward it.</p><a href="docs/#revoke">Try editing and revoking a link →</a></div><div><h3>On your own server</h3><p>Collect works on a local shelf. Public links need a separate HTTPS address for the reader. Your private shelf can stay on your own network.</p><a href="https://github.com/celloopa/tabor-shelf/blob/main/docs/deploy.md#optional-public-article-links">Set up public links ↗</a></div></section>
 <section class="setup" id="setup"><div><h2>Set up your shelf</h2><p>Tabor is open source. It runs on your computer or server. Give the install prompt to a coding agent with shell access, such as Claude Code or Codex. Connect your other agents to the same shelf. Give one agent a link to save and tell it why you care about it. Try the prompt with another agent.</p>
 <a class="action" href="https://github.com/celloopa/tabor-shelf/blob/main/INSTALL_PROMPT.md">Open the install prompt ↗</a>
 <p><a href="docs/#install">Read the setup guide</a> · <a href="docs/#automatic">Set up automatic saves</a></p></div>
@@ -126,12 +129,14 @@ footer{border-top:1px solid var(--line);font-size:.92rem;flex-wrap:wrap}
 <script>
 const study=document.querySelector('.study'),buttons=[...document.querySelectorAll('.flow button')];
 const examples=[
-  [study.querySelector('h3').textContent,'G','Gemini · Manual',study.querySelector('p').textContent],
+  [study.querySelector('h3').textContent,'C','Codex · Browser game',study.querySelector('p').textContent],
+  ['Checking a wave in a browser game','T','Tabor · Shared article','I collected the guide, wrote down the camera angle and added a link to the source. My friend can follow the same steps without signing in to my shelf.'],
+  ['Two edits to one sentence','G','Gemini · Manual','After checking the phone test, I’d update the manual with “Choose Reject latest to dismiss the newer suggestion. You can still review the earlier one.”'],
   ['Upload size limit','C','Codex · Code','Claude saved the 10 MB upload limit from the API docs. My test sends an 11 MB file and checks that the app rejects it.'],
   ['Customer interviews','G','Gemini · Checkout copy','Sam wasn’t sure whether to check email. I’d make that clear at checkout with “We emailed your receipt to alex@example.com.”'],
   ['Poster process clip','G','Grok · Video','The artist rewinds from a finished print to a sketch. I’d try that with our app launch, starting with the finished screen and rewinding to the first drawing.']
 ];
-buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=[3,0,1,2][i];study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
+buttons.forEach((b,i)=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const [title,initial,who,note]=examples[i];study.dataset.step=[4,5,3,0,1,2][i];study.querySelector('h3').textContent=title;study.querySelector('.by span').textContent=initial;study.querySelector('strong').textContent=who;study.querySelector('p').textContent=note});
 const copy=document.querySelector('#copy'),request=document.querySelector('#request');
 copy.onclick=async()=>{try{await navigator.clipboard.writeText(request.textContent);copy.textContent='Copied'}catch{const range=document.createRange();range.selectNodeContents(request);getSelection().removeAllRanges();getSelection().addRange(range);copy.textContent='Text selected'}setTimeout(()=>copy.textContent='Copy prompt',2200)};
 </script>
