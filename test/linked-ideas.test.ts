@@ -68,9 +68,13 @@ test("one addition can be found, reviewed and linked across concepts without cre
   assert.ok((await html("/p/" + id)).includes('id="note-' + note + '"'));
   assert.equal((await ui.request("/wiki?view=map")).status, 303);
   const home = await html("/");
-  assert.ok(home.includes("/p/" + id + "#note-" + note));
+  assert.match(home, new RegExp(`/p/${id}\\?back=[^"]*#note-${note}`));
   assert.match(home, /Comparing mixes/);
-  assert.match(home, /wiki\?view=map/);
+  assert.match(home, /view=map/);
+  const boards = await html("/?view=boards");
+  assert.ok(boards.includes("/p/" + id + "#note-" + note));
+  assert.match(boards, /Comparing mixes/);
+  assert.match(boards, /wiki\?view=map/);
   const map = await html("/wiki?view=map");
   assert.match(map, /2 sources on this page/);
   assert.equal(map.match(/id="source-\d+"/g)?.length, 2);
@@ -90,6 +94,7 @@ test("one addition can be found, reviewed and linked across concepts without cre
   revise([f, f]);
   assert.equal((await search()).subjects, undefined);
   assert.ok(!(await html("/")).includes("#note-" + note));
+  assert.ok(!(await html("/?view=boards")).includes("#note-" + note));
   for (const view of ["map", "time"]) {
     const hidden = await html("/wiki?subject=mixes&view=" + view);
     assert.doesNotMatch(hidden, /Comparing mixes|id="source-|class="wiki-chart"/);

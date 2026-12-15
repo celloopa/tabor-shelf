@@ -7,7 +7,7 @@ import type { ArticleView } from "../articles.ts";
 import { ago, esc, safeHref, hostOf } from "./html.ts";
 import { renderMarkdown } from "./markdown.ts";
 
-const ASSET_V = "21";
+const ASSET_V = "23";
 
 export type ButtonStyle = "primary" | "secondary" | "quiet";
 
@@ -17,9 +17,9 @@ export function button(style: ButtonStyle, inner: string, opts: { type?: "submit
   return `<button type="${opts.type ?? "submit"}" class="kit-button${opts.cls ? ` ${esc(opts.cls)}` : ""}" data-style="${style}" data-size="${opts.size ?? "touch"}"${opts.attrs ?? ""}>${inner}</button>`;
 }
 
-export function layout(title: string, body: string, opts: { base: string; csrf?: string; bodyClass?: string }): string {
+export function layout(title: string, body: string, opts: { base: string; csrf?: string; bodyClass?: string; extraHead?: string; htmlAttrs?: string }): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${opts.htmlAttrs ? ` ${opts.htmlAttrs}` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -28,7 +28,7 @@ export function layout(title: string, body: string, opts: { base: string; csrf?:
 ${opts.csrf ? `<meta name="csrf" content="${esc(opts.csrf)}">` : ""}
 <meta name="base" content="${esc(opts.base)}">
 <title>${esc(title)}</title>
-<link rel="stylesheet" href="${esc(opts.base)}/assets/shelf.css?v=${ASSET_V}">
+${opts.extraHead ?? ""}<link rel="stylesheet" href="${esc(opts.base)}/assets/shelf.css?v=${ASSET_V}">
 <script src="${esc(opts.base)}/assets/shelf.js?v=${ASSET_V}" defer></script>
 </head>
 <body class="${esc(opts.bodyClass ?? "")}">
@@ -62,7 +62,7 @@ export const hidden = (name: string, value: string) => `<input type="hidden" nam
 
 // ---------------------------------------------------------------- a page (APP-72)
 
-interface ReportView {
+export interface ReportView {
   notes?: ArticleView["additions"];
   owner?: string;
   article?: ArticleView | undefined;
@@ -75,31 +75,50 @@ interface ReportView {
   missing?: boolean | undefined;
   /** The ticket's Hive link (TABOR_TICKET_URL), or null to show the ticket as text. */
   ticketHref?: string | null | undefined;
+  /** Checked local return path for the shared workspace view. */
+  back?: string | undefined;
+  /** Whether to show owner-only actions such as Make public. */
+  canPublish?: boolean | undefined;
 }
 
-/** A page: an agent's report, its Markdown rendered through markdown.ts' allow-list, under a line saying whose words they are. */
-export function reportPage(v: ReportView): string {
-  const head = `<header class="bar"><a class="brand" href="${esc(v.base)}/">Tabor shelf</a>${v.item && !v.missing ? `<a href="${esc(v.base)}/publish/${esc(v.item.id)}">Make public</a>` : ""}</header>`;
+/** Content and page actions for an agent's Markdown report, ready for either the shared workspace frame or standalone layout. */
+export function reportContent(v: ReportView): { title: string; body: string } {
   const item = v.item;
   if (!item || v.missing) {
-    return layout("Not found · Tabor shelf", `${head}
-<main class="report"><h1>No page here</h1><p class="muted">There's no page with that link on the shelf, or it isn't one you can open.</p></main>`, { base: v.base, bodyClass: "page-report" });
+    return {
+      title: "Not found",
+      body: `<div class="report"><h1>No page here</h1><p class="muted">There's no page with that link on the shelf, or it isn't one you can open.</p></div>`,
+    };
   }
   const by = item.savers[0]?.by ?? "";
   const ticket = item.ticket
     ? v.ticketHref ? `<a href="${esc(v.ticketHref)}" target="_blank" rel="noopener noreferrer">${esc(item.ticket)}</a>` : `<span class="ticket">${esc(item.ticket)}</span>`
     : "";
   const originalHtml = `<article class="md">${renderMarkdown(withoutTitle(item.body ?? "", item.title ?? ""), { images: item.images ?? [] })}</article>`;
-  const title = v.article?.title ?? item.title;
+  const title = v.article?.title ?? item.title ?? "Page";
   const content = v.article ? articleReader(v.article, { images: item.images ?? [], owner: v.owner ?? "", author: by, originalHtml: `<p class="original-title">${esc(item.title ?? "")}</p>${originalHtml}`,
     originalLabel: v.article.additions.length ? "Original report & additions" : "Original report", originalLevel: 2 }) : originalHtml + additionsHtml(v.notes ?? [], v.owner ?? "");
-  return layout(`${title ?? "Page"} · Tabor shelf`, `${head}
-<main class="report">
+  const actions = [
+    v.back ? `<a class="quiet-link" href="${esc(v.back)}">Back to the shelf</a>` : "",
+    v.canPublish !== false ? `<a class="quiet-link" href="${esc(v.base)}/publish/${esc(item.id)}">Make public</a>` : "",
+  ].filter(Boolean).join("");
+  return {
+    title,
+    body: `<div class="report">
+${actions ? `<nav class="page-actions" aria-label="Page actions">${actions}</nav>` : ""}
 <p class="eyebrow">${ticket ? `${ticket} · ` : ""}${v.article ? "" : `page by <span class="who">${esc(by)}</span> · `}<time datetime="${esc(item.createdAt)}" title="${esc(item.createdAt)}">${esc(ago(item.createdAt, v.now))}</time></p>
-<h1>${esc(title ?? "")}</h1>
+<h1>${esc(title)}</h1>
 ${!v.article && v.stale ? STALE_LINE : ""}${v.article ? "" : `<p class="tp-line"><span class="tp" title="Written by an agent: its words, shown as text">agent's report</span> Shown as text: nothing in it runs, and its links open in a new tab.</p>`}
 ${content}
-</main>`, { base: v.base, bodyClass: "page-report" });
+</div>`,
+  };
+}
+
+/** A page: an agent's report, its Markdown rendered through markdown.ts' allow-list, under a line saying whose words they are. */
+export function reportPage(v: ReportView): string {
+  const head = `<header class="bar"><a class="brand" href="${esc(v.base)}/">Tabor shelf</a>${v.item && !v.missing ? `<a href="${esc(v.base)}/publish/${esc(v.item.id)}">Make public</a>` : ""}</header>`;
+  const { title, body } = reportContent({ ...v, back: undefined, canPublish: false });
+  return layout(`${title} · Tabor shelf`, `${head}\n<main>${body}</main>`, { base: v.base, bodyClass: "page-report" });
 }
 
 /** A report often opens with its own title as a heading; the page already shows it as the h1, so that line is left out. */

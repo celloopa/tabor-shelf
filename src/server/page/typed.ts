@@ -46,6 +46,8 @@ export interface PageShelf {
   /** A write-up existed but the original changed since (APP-144): one quiet line, the original shown as is. */
   stale?: boolean | undefined;
   owner: string;
+  /** Whether the signed-in reader may open /publish/:id to share this page publicly. */
+  canPublish?: boolean | undefined;
   ticketHref: (ticket: string) => string | null;
 }
 
@@ -90,7 +92,7 @@ function shelfSave(p: PageRecord, base: string, s: PageShelf, r: NonNullable<Pag
   return `<section class="shelf-save" aria-label="Your shelf" data-reference="true"><p class="on">${mark("tick")}On your shelf</p>${form("remove", "Remove from shelf")}${boards ? `<nav aria-label="Filed on boards">${boards}</nav>` : ""}<p class="help">The link and citations still work after you remove the page.</p></section>`;
 }
 
-export function typedPage(p: PageRecord, base: string, ticketHref: string | null, shelf?: PageShelf): string {
+export function typedPageContent(p: PageRecord, base: string, ticketHref: string | null, shelf?: PageShelf): { title: string; inner: string; extraHead: string; htmlAttrs: string } {
   const doc = p.doc!;
   const r = doc.type === "research" ? shelf?.research : undefined;
   const article = doc.type === "research" ? shelf?.article : undefined;
@@ -157,7 +159,14 @@ export function typedPage(p: PageRecord, base: string, ticketHref: string | null
     ? `<p class="article-intro">${esc(lead)}</p>`
     : stale ? `<p class="answer stale-answer">${esc(p.answer)}</p>`
     : `<p class="answer${doc.type === "comparison" ? " verdict" : ""}">${doc.type === "comparison" ? mark("tick") : ""}<span>${esc(p.answer)}</span></p>`;
-  return `<!doctype html><html lang="en" data-kit-mode="cello-day"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(heading)} · Tabor shelf</title>${["tokens.css", "kit-mode.css", "kit-button.css", "kit-prototype.css", "typed.css"].map((s) => `<link rel="stylesheet" href="${esc(base)}/assets/${s}">`).join("")}<script src="${esc(base)}/assets/typed.js" defer></script></head><body><main class="typed-page">${shelf ? `<a class="back" href="${esc(shelf.back)}">Back to the shelf</a>${r ? ` <a class="back" href="${esc(base)}/publish/${esc(p.id)}">Make public</a>` : ""}` : ""}${shelf?.said ? `<p class="said" role="${shelf.said.ok ? "status" : "alert"}">${esc(shelf.said.text)}</p>` : ""}<div class="type">${mark(doc.type)}${label}</div><h1>${esc(heading)}</h1>${credits}${stale}${leadHtml}<div class="meta">${article ? "" : `<span>${providers.map(provider).join(" · ")}</span>`}${p.ticket ? `<span class="chip ticket">${ticketHref ? link(ticketHref, p.ticket) : esc(p.ticket)}</span>` : ""}<time datetime="${esc(stamp)}">${esc(time)}</time><span>${readTime} min read</span></div>${r && shelf ? shelfSave(p, base, shelf, r) : ""}${body}<footer class="foot"><span>v${p.version}${p.version > 1 ? ` · republished ${esc(p.updatedAt.replace("T", " ").slice(5, 16) + " UTC")}` : ""}${doc.type === "prototype" ? " · 2 MB cap" : ""}</span><span>Visible to shelf readers</span></footer></main></body></html>`;
+  const inner = `${shelf ? `<nav class="page-actions" aria-label="Page actions"><a class="back" href="${esc(shelf.back)}">Back to the shelf</a>${r && shelf.canPublish !== false ? ` <a class="back" href="${esc(base)}/publish/${esc(p.id)}">Make public</a>` : ""}</nav>` : ""}${shelf?.said ? `<p class="said" role="${shelf.said.ok ? "status" : "alert"}">${esc(shelf.said.text)}</p>` : ""}<div class="type">${mark(doc.type)}${label}</div><h1>${esc(heading)}</h1>${credits}${stale}${leadHtml}<div class="meta">${article ? "" : `<span>${providers.map(provider).join(" · ")}</span>`}${p.ticket ? `<span class="chip ticket">${ticketHref ? link(ticketHref, p.ticket) : esc(p.ticket)}</span>` : ""}<time datetime="${esc(stamp)}">${esc(time)}</time><span>${readTime} min read</span></div>${r && shelf ? shelfSave(p, base, shelf, r) : ""}${body}<footer class="foot"><span>v${p.version}${p.version > 1 ? ` · republished ${esc(p.updatedAt.replace("T", " ").slice(5, 16) + " UTC")}` : ""}${doc.type === "prototype" ? " · 2 MB cap" : ""}</span><span>Visible to shelf readers</span></footer>`;
+  const extraHead = `${["tokens.css", "kit-mode.css", "kit-button.css", "kit-prototype.css", "typed.css"].map((s) => `<link rel="stylesheet" href="${esc(base)}/assets/${s}">`).join("")}<script src="${esc(base)}/assets/typed.js" defer></script>`;
+  return { title: heading, inner, extraHead, htmlAttrs: 'data-kit-mode="cello-day"' };
+}
+
+export function typedPage(p: PageRecord, base: string, ticketHref: string | null, shelf?: PageShelf): string {
+  const { title, inner, extraHead, htmlAttrs } = typedPageContent(p, base, ticketHref, shelf);
+  return `<!doctype html><html lang="en" ${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · Tabor shelf</title>${extraHead}</head><body><main class="typed-page">${inner}</main></body></html>`;
 }
 
 export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:";

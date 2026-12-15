@@ -337,9 +337,15 @@ test("a revoked app: the page's Disconnect, shelf_app_revoke and tabor keys revo
   assert.deepEqual(app.app.redirectHosts, ["app.example.com"]);
   assert.deepEqual(app.scopes, ["shelf:read", "shelf:write"]);
   assert.deepEqual(keys.out.thirdParty.fields, ["keys.app.name"]);
-  // The apps page shows it, escaped.
+  // Signed-out /apps redirects to sign-in with local next; signed-in /apps renders inside the shared workspace shell.
+  const anonApps = await h.req(h.at("/apps"));
+  assert.equal(anonApps.status, 303);
+  assert.equal(anonApps.headers.get("location"), `${h.at("/signin")}?next=${encodeURIComponent(h.at("/apps"))}`);
   const page = await h.req(h.at("/apps"), { cookie });
   const html = await page.text();
+  assert.equal((html.match(/<nav class="rail"/g) ?? []).length, 1);
+  assert.doesNotMatch(/<nav class="tabs"[^>]*>.*?<\/nav>/s.exec(html)![0], /aria-current="page"/);
+  assert.match(html, new RegExp(`href="${h.at("/apps").replaceAll("/", "\\/")}" aria-current="page"`));
   assert.match(html, /Sample &lt;b&gt;Agent&lt;\/b&gt;/);
   assert.ok(!html.includes("<b>Agent"));
   const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;

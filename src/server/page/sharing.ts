@@ -26,14 +26,22 @@ export class Sharing {
       !this.shelf.workers.bound(s.actor.keyName) && this.shelf.accessLevel(s.actor) === "write";
   }
 
-  home(s: Session) {
+  homeContent(s: Session): { title: string; body: string } {
     const list = this.shelf.db.prepare("SELECT id, json_extract(draft,'$.title') AS title,token IS NOT NULL AS live FROM publications ORDER BY rowid DESC").all();
-    return layout("Collect · Tabor",`<main class="report sharing"><a href="${esc(this.base)}/">Back to the shelf</a>
+    return {
+      title: "Collect",
+      body: `<div class="report sharing"><nav class="page-actions" aria-label="Page actions"><a class="quiet-link" href="${esc(this.base)}/">Back to Wiki</a></nav>
 <h1>Collect references</h1><form method="post">${hidden("csrf",s.csrf)}
-<label>What would you like to put in one article?<textarea required name="request" rows="3" maxlength="500" placeholder="Collect my resources on illustration and animation including Blender into one article"></textarea></label>
-<p>Separate topics with commas. Use “including” for anything you want me to check for by name.</p>
+<label>What should the article cover?<textarea required name="request" rows="3" maxlength="500" placeholder="Collect my resources on illustration and animation including Blender into one article"></textarea></label>
+<p class="muted">Separate topics with commas. Use “including” for anything you want checked by name.</p>
 ${button("primary","Create private draft")}</form>
-<h2>Your articles</h2>${list.map(r => `<p><a href="${esc(this.base)}/publish/${esc(r.id)}">${esc(r.title)}</a> · ${r.live ? "Shared" : "Private draft"}</p>`).join("") || "<p>Drafts and shared links will appear here.</p>"}</main>`,{base:this.base});
+<h2>Your articles</h2>${list.map(r => `<p class="sharing-row"><a href="${esc(this.base)}/publish/${esc(r.id)}">${esc(r.title)}</a> · <span class="badge">${r.live ? "Shared" : "Private draft"}</span></p>`).join("") || `<p class="muted">Drafts and shared links will appear here.</p>`}</div>`,
+    };
+  }
+
+  home(s: Session) {
+    const { title, body } = this.homeContent(s);
+    return layout(`${title} · Tabor`, `<main>${body}</main>`, { base: this.base });
   }
 
   create(s: Session, request: string) {
@@ -48,26 +56,54 @@ ${button("primary","Create private draft")}</form>
     return this.shelf.db.prepare("SELECT id,request,draft,nonce,token,review FROM publications WHERE id=?").get(id) as State | undefined;
   }
 
-  editor(s: Session, id: string) {
+  previewDocument(id: string): string | null {
+    const row = this.state(id);
+    if (!row?.review) return null;
+    try {
+      return readerHtml(JSON.parse(row.review) as Snapshot);
+    } catch {
+      return null;
+    }
+  }
+
+  editorContent(s: Session, id: string, preview?: { nonce: string; revision: string; live: boolean }): { title: string; body: string } {
     const row = this.state(id);
     const d: Proposal = row ? JSON.parse(row.draft) : propose(this.shelf,s.actor,id,"",this.address);
-    const form = (action:string) => `<form method="post">${hidden("csrf",s.csrf)}${hidden("action",action)}${hidden("nonce",row?.nonce ?? "")}${hidden("revision",d.revision)}`;
+    const nonce = preview?.nonce ?? row?.nonce ?? "";
+    const revision = preview?.revision ?? d.revision;
+    const form = (action:string) => `<form method="post">${hidden("csrf",s.csrf)}${hidden("action",action)}${hidden("nonce",nonce)}${hidden("revision",revision)}`;
     const inventory = d.inventory.map(r => `<li><a href="${esc(this.base)}/${r.page ? "p/" : "?item="}${esc(r.id)}" target="_blank" rel="noopener">${esc(r.label)}</a> · ${esc(r.reason)}${r.excerpt ? `<p>${esc(r.excerpt)}</p>` : ""}</li>`).join("");
-    return layout("Review article · Tabor",`<main class="report sharing"><a href="${esc(this.base)}/collect">All drafts and links</a>
+    const previewSection = preview ? `<section class="sharing-preview" aria-labelledby="preview-heading">
+<div class="sharing-preview-head"><h2 id="preview-heading">Signed-out preview</h2><a class="quiet-link" href="${esc(this.base)}/publish/${esc(id)}">Edit draft</a></div>
+<p class="muted">Anyone with the link can read and forward this version. Public preview stays isolated below.</p>
+<iframe class="sharing-preview-frame" src="${esc(this.base)}/publish/${esc(id)}/preview" title="Signed-out reader preview" sandbox="" referrerpolicy="no-referrer"></iframe>
+${this.origin ? `${form("publish")}<label class="sharing-rights"><input required type="checkbox" name="rights" value="yes"> <span>I checked the text, sources and images and have permission to share them.</span></label>
+${button("primary", preview.live ? "Update shared version" : "Make public", { attrs: ' data-action="publish" data-action-kind="irreversible"' })}</form>` : `<p class="muted">Public links are off on this shelf. Your draft is saved.</p>`}
+</section>` : "";
+    return {
+      title: "Review article",
+      body: `<div class="report sharing"><nav class="page-actions" aria-label="Page actions"><a class="quiet-link" href="${esc(this.base)}/collect">All drafts and links</a></nav>
 <h1>${row?.token ? "Shared article" : "Private draft"}</h1>
+${previewSection}
 ${row?.token ? `<p>Anyone with this link can read and forward the last version you shared. Revoking it stops future visits. People may have saved copies.</p>
-${this.origin ? `<input aria-label="Public link" id="public-link" readonly value="${esc(this.origin)}/s/${row.token}">${button("secondary","Copy link",{type:"button",attrs:' id="copy-public-link"'})}` : ""}
-${form("revoke")}${button("secondary","Revoke link")}</form>` : ""}
+${this.origin ? `<div class="sharing-link-row"><input aria-label="Public link" id="public-link" readonly value="${esc(this.origin)}/s/${row.token}">${button("secondary","Copy link",{type:"button",attrs:' id="copy-public-link"'})}</div>` : ""}
+<details class="confirm-action"><summary class="kit-button" data-style="secondary" data-size="touch">Revoke link</summary><div class="confirm-box"><p class="muted">Stop future visits to this public link?</p>${form("revoke")}${button("secondary","Confirm revoke",{attrs:' data-action="revoke" data-action-kind="irreversible"'})}</form></div></details>` : ""}
 ${row?.request ? `<h2>Source review</h2><p>${esc(row.request)}</p>${d.coverage.map(t => `<p>${esc(t)}</p>`).join("")}
 <details><summary>${d.inventory.length} matches · private inventory</summary><ol>${inventory}</ol></details>
-<p>Check the sources for disagreements and missing topics. Only the article below can be shared.</p>` : ""}
-${row ? `${form("refresh")}${button("secondary","Refresh and replace draft")}<p>This replaces your draft edits and leaves any shared copy alone.</p></form>` : ""}
+<p class="muted">Check the sources for disagreements and missing topics. Only the article below can be shared.</p>` : ""}
+${row ? `<details class="confirm-action"><summary class="kit-button" data-style="secondary" data-size="touch">Refresh and replace draft</summary><div class="confirm-box"><p class="muted">This replaces your draft edits and leaves any shared copy alone.</p>${form("refresh")}${button("secondary","Confirm replace draft",{attrs:' data-action="refresh" data-action-kind="irreversible"'})}</form></div></details>` : ""}
 ${form("preview")}<label>Title<input name="title" required maxlength="200" value="${esc(d.title)}"></label>
 <label>Article<textarea name="text" rows="16" required>${esc(d.text)}</textarea></label>
 <label>Sources, one public HTTPS address per line<textarea name="sources" rows="4">${esc(d.sources.join("\n"))}</textarea></label>
-<p>Use ## for headings. Remove private details, check citation numbers and confirm you can share each source.</p>
+<p class="muted">Use ## for headings. Remove private details, check citation numbers and confirm you can share each source.</p>
 ${d.images.map((f,i) => `<label><input type="checkbox" name="image${i}" value="yes"> Include ${esc(f.caption)}<img loading="lazy" src="${esc(this.base)}/m/${esc(f.id)}" alt="${esc(f.caption)}"></label>`).join("")}
-${button("primary","Save and preview")}</form></main>`,{base:this.base});
+${button("primary","Save and preview")}</form></div>`,
+    };
+  }
+
+  editor(s: Session, id: string) {
+    const { title, body } = this.editorContent(s, id);
+    return layout(`${title} · Tabor`, `<main>${body}</main>`, { base: this.base });
   }
 
   async act(s: Session,id: string, fields: Record<string,unknown>) {
@@ -115,10 +151,6 @@ ${button("primary","Save and preview")}</form></main>`,{base:this.base});
       ON CONFLICT(id) DO UPDATE SET draft=excluded.draft,review=excluded.review,nonce=excluded.nonce WHERE publications.nonce=?`)
       .run(id,row?.request ?? "",draft,JSON.stringify(snapshot),nonce,row?.nonce ?? "");
     if (!updated.changes) throw stale();
-    return readerHtml(snapshot,`<aside><a href="${esc(this.base)}/publish/${esc(id)}">Edit draft</a>
-<p>Signed-out preview. Anyone with the link can forward it.</p>
-${this.origin ? `<form method="post">${hidden("csrf",s.csrf)}${hidden("action","publish")}${hidden("nonce",nonce)}${hidden("revision",current.revision)}
-<label><input required type="checkbox" name="rights" value="yes"> I checked the text, sources and images and have permission to share them.</label>
-<button>${row?.token ? "Update shared version" : "Make public"}</button></form>` : "<p>Public links are off on this shelf. Your draft is saved.</p>"}</aside>`);
+    return { nonce, revision: current.revision, live: Boolean(row?.token) };
   }
 }

@@ -100,7 +100,7 @@
       body: JSON.stringify(body),
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw Object.assign(new Error((data && data.error && data.error.message) || "status " + res.status), { code: data && data.error && data.error.code });
+        if (!res.ok) throw Object.assign(new Error((data && data.error && data.error.message) || "status " + res.status), { code: data && data.error && data.error.code, status: res.status });
         return data;
       });
     });
@@ -114,6 +114,8 @@
   var undoable = []; // {undo: fn, until}
   function say(msg, undo) {
     if (!toast) return;
+    Array.prototype.slice.call(document.querySelectorAll('.said[role="status"]')).forEach(function (el) { el.removeAttribute("role"); });
+    toast.setAttribute("role", "status");
     toastMsg.textContent = msg;
     undoBtn.hidden = !undo;
     toast.hidden = false;
@@ -600,13 +602,149 @@
     });
   }
 
+  // ------------------------------------------------------------ Wiki inline review (APP-232)
+  var wikiInFlight = new Set();
+  var wikiReviewBar = null;
+  var wikiReviewBarAnchor = null;
+  function wikiReview(f) {
+    var action = f.querySelector('input[name="action"]') ? f.querySelector('input[name="action"]').value : "";
+    var id = f.querySelector('input[name="id"]') ? f.querySelector('input[name="id"]').value : "";
+    if (!action || !id || wikiInFlight.has(id)) return;
+    wikiInFlight.add(id);
+    var scopes = Array.prototype.slice.call(document.querySelectorAll('[data-review-scope="' + CSS.escape(id) + '"]'));
+    var primary = f.closest("[data-action-scope]") || scopes[0] || null;
+    if (primary && scopes.indexOf(primary) < 0) scopes.unshift(primary);
+    var liveBar = document.querySelector(".wiki-review-bar");
+    if (liveBar) {
+      wikiReviewBar = liveBar;
+      wikiReviewBarAnchor = { parent: liveBar.parentNode, next: liveBar.nextSibling };
+    }
+    var reviewBar = wikiReviewBar;
+    var showMode = reviewBar ? reviewBar.getAttribute("data-show") || "all" : "all";
+    var isTopic = action === "accept" || (action === "dismiss" && scopes.some(function (s) {
+      return s.classList.contains("wiki-section-suggested") || !!s.querySelector('input[name="action"][value="accept"]');
+    }));
+    var scopeSnaps = scopes.map(function (s) { return { el: s, html: s.innerHTML, cls: s.className, hidden: s.hidden }; });
+
+    function updateCounts(delta) {
+      var nextTotal = null;
+      if (reviewBar) {
+        var curT = Number(reviewBar.getAttribute("data-topics") || 0);
+        var curL = Number(reviewBar.getAttribute("data-links") || 0);
+        var t = Math.max(0, curT + (isTopic ? delta : 0));
+        var l = Math.max(0, curL + (!isTopic ? delta : 0));
+        nextTotal = t + l;
+        reviewBar.setAttribute("data-topics", String(t));
+        reviewBar.setAttribute("data-links", String(l));
+        var parts = [];
+        if (t > 0) parts.push(t + (t === 1 ? " suggested topic" : " suggested topics"));
+        if (l > 0) parts.push(l + (l === 1 ? " suggested link" : " suggested links"));
+        var summary = reviewBar.querySelector(".wiki-review-summary span");
+        if (summary && parts.length) summary.textContent = parts.join(" and ") + " waiting for review.";
+        if (nextTotal === 0) {
+          reviewBar.remove();
+        } else {
+          if (!reviewBar.parentNode && wikiReviewBarAnchor && wikiReviewBarAnchor.parent) {
+            wikiReviewBarAnchor.parent.insertBefore(reviewBar, wikiReviewBarAnchor.next && wikiReviewBarAnchor.next.parentNode === wikiReviewBarAnchor.parent ? wikiReviewBarAnchor.next : null);
+          }
+          reviewBar.hidden = false;
+        }
+      }
+      var badges = Array.prototype.slice.call(document.querySelectorAll('[data-count="wiki-pending"]'));
+      badges.forEach(function (b) {
+        var curVal = Number(b.textContent || 0);
+        var val = nextTotal !== null ? nextTotal : Math.max(0, curVal + delta);
+        b.textContent = String(val);
+        b.hidden = val === 0;
+      });
+      return nextTotal;
+    }
+
+    function restoreScope() {
+      scopeSnaps.forEach(function (sn) {
+        sn.el.innerHTML = sn.html;
+        sn.el.className = sn.cls;
+        sn.el.hidden = sn.hidden;
+        sn.el.removeAttribute("aria-busy");
+        sn.el.removeAttribute("data-action-state");
+      });
+      updateCounts(1);
+    }
+
+    var leaves = action === "dismiss" || showMode === "suggested";
+    scopes.forEach(function (s) {
+      pending(s, true);
+      Array.prototype.slice.call(s.querySelectorAll("button")).forEach(function (b) { b.disabled = true; });
+      if (leaves) {
+        s.hidden = true;
+      } else {
+        s.classList.remove("wiki-section-suggested", "wiki-card-suggested", "is-suggested");
+        Array.prototype.slice.call(s.querySelectorAll(".wiki-card-suggested")).forEach(function (c) { c.classList.remove("wiki-card-suggested"); });
+        Array.prototype.slice.call(s.querySelectorAll(".wiki-badge-suggested")).forEach(function (b) { b.className = "wiki-badge"; b.textContent = "Approved"; });
+        Array.prototype.slice.call(s.querySelectorAll(".wiki-review-acts, .wiki-review-form")).forEach(function (r) { r.hidden = true; });
+      }
+    });
+    updateCounts(-1);
+    var nextBtn = document.querySelector(".wiki-review-btn:not([disabled])");
+    if (nextBtn && !nextBtn.closest("[hidden]")) nextBtn.focus({ preventScroll: true });
+    else if (main) main.focus({ preventScroll: true });
+    var expectedStatus = action === "dismiss" ? "Suggestion dismissed." : "Approved for your Wiki.";
+    say(expectedStatus);
+
+    post("/wiki/review", { action: action, id: id }).then(function (r) {
+      wikiInFlight.delete(id);
+      scopes.forEach(function (s) {
+        pending(s, false);
+        if (leaves) s.remove();
+        else Array.prototype.slice.call(s.querySelectorAll(".wiki-review-acts, .wiki-review-form")).forEach(function (el) { el.remove(); });
+      });
+      Array.prototype.slice.call(document.querySelectorAll("template[data-wiki-ev]")).forEach(function (tpl) {
+        if (!tpl.content) return;
+        Array.prototype.slice.call(tpl.content.querySelectorAll('[data-review-scope="' + CSS.escape(id) + '"]')).forEach(function (s) {
+          if (leaves) s.remove();
+          else {
+            s.classList.remove("is-suggested");
+            Array.prototype.slice.call(s.querySelectorAll(".wiki-badge-suggested")).forEach(function (b) { b.className = "wiki-badge"; b.textContent = "Approved"; });
+            Array.prototype.slice.call(s.querySelectorAll(".wiki-review-acts, .wiki-review-form")).forEach(function (el) { el.remove(); });
+          }
+        });
+      });
+      if (reviewBar && wikiInFlight.size === 0) {
+        var left = Number(reviewBar.getAttribute("data-topics") || 0) + Number(reviewBar.getAttribute("data-links") || 0);
+        if (left === 0) reviewBar.remove();
+      }
+      if (r && r.status && r.status !== expectedStatus) say(r.status);
+    }).catch(function (e) {
+      wikiInFlight.delete(id);
+      if (e && (e.status === 409 || e.code === "conflict")) {
+        say("That suggestion is no longer available.");
+        location.reload();
+        return;
+      }
+      restoreScope();
+      if (primary) {
+        rolledBack(primary);
+        var btn = primary.querySelector('form[data-wiki-review="' + action + '"] button');
+        if (btn) btn.focus({ preventScroll: true });
+      }
+      refused("Couldn't save that decision. Try again.", e);
+    });
+  }
+
   document.addEventListener("submit", function (ev) {
     var f = ev.target;
     if (f.matches("form[data-review]")) {
       ev.preventDefault();
       var ids = Array.prototype.slice.call(f.querySelectorAll('input[name="ids"]')).map(function (i) { return i.value; });
       if (ids.length) review(ids, f.getAttribute("data-review"), f.closest("[data-action-scope]"));
-    } else if (f.matches("form[data-life]")) { ev.preventDefault(); lifeAction(f); }
+    } else if (f.matches("form.wiki-review-form")) { ev.preventDefault(); wikiReview(f); }
+    else if (f.matches("form.wiki-search") && document.body.classList.contains("view-wiki")) {
+      ev.preventDefault();
+      var qs = new URLSearchParams(new FormData(f));
+      var act = f.getAttribute("action") || (base + "/wiki");
+      swapWiki(act + "?" + qs.toString(), true);
+    }
+    else if (f.matches("form[data-life]")) { ev.preventDefault(); lifeAction(f); }
     else if (f.matches("form[data-file]")) { ev.preventDefault(); fileForm(f); }
     else if (f.matches("form[data-vis]")) { ev.preventDefault(); visForm(f); }
     else if (f.matches("form[data-hand]")) { ev.preventDefault(); handForm(f); }
@@ -615,18 +753,60 @@
     else if (f.matches("form[data-pickup]")) { ev.preventDefault(); pickup(f); }
   });
 
-  // ------------------------------------------------------------ the item beside the wall, without losing your place
+  // ------------------------------------------------------------ mobile navigation drawer + item sheet
   var wide = window.matchMedia("(min-width: 1024px)");
-  // Below 1024 px the item is a sheet over the page: a modal dialog, with the page behind it inert until it closes.
+  var menuToggle = document.getElementById("menu-toggle");
+  var railNav = document.getElementById("workspace-rail");
+  var closeMenuBtn = document.getElementById("close-menu");
+
+  // Below 1024 px the item is a sheet over the page, or Menu opens the rail: keep background inert until closed.
   function syncModal() {
     var side = document.querySelector("aside.side.detail");
     var sheet = !!side && !wide.matches;
+    var menuOpen = !!menuToggle && menuToggle.open && !wide.matches && !sheet;
+    if (wide.matches && menuToggle && menuToggle.open) menuToggle.open = false;
     if (side) {
       if (sheet) { side.setAttribute("role", "dialog"); side.setAttribute("aria-modal", "true"); }
       else { side.removeAttribute("role"); side.removeAttribute("aria-modal"); }
     }
-    Array.prototype.slice.call(document.querySelectorAll(".skip, .bar, .rail, main")).forEach(function (el) {
+    Array.prototype.slice.call(document.querySelectorAll(".skip, .bar, .rail")).forEach(function (el) {
       if (sheet) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+    });
+    Array.prototype.slice.call(document.querySelectorAll("main, .dock")).forEach(function (el) {
+      if (sheet || menuOpen) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+    });
+  }
+  function closeDrawer(returnFocus) {
+    if (!menuToggle || !menuToggle.open) return;
+    menuToggle.open = false;
+    syncModal();
+    if (returnFocus) {
+      var sum = menuToggle.querySelector("summary");
+      if (sum) sum.focus({ preventScroll: true });
+    }
+  }
+  if (menuToggle) {
+    menuToggle.addEventListener("toggle", function () {
+      syncModal();
+      if (menuToggle.open && !wide.matches && railNav) {
+        var first = railNav.querySelector("a, button");
+        if (first) first.focus({ preventScroll: true });
+      } else if (!menuToggle.open) {
+        var active = document.activeElement;
+        if (!active || active === document.body || (railNav && railNav.contains(active))) {
+          var sum = menuToggle.querySelector("summary");
+          if (sum) sum.focus({ preventScroll: true });
+        }
+      }
+    });
+  }
+  if (closeMenuBtn) {
+    closeMenuBtn.hidden = false;
+    closeMenuBtn.addEventListener("click", function () { closeDrawer(true); });
+  }
+  if (railNav) {
+    railNav.addEventListener("click", function (ev) {
+      if (!wide.matches && ev.target.closest && ev.target.closest("a[href]")) closeDrawer(false);
     });
   }
   syncModal();
@@ -669,13 +849,138 @@
       }
     }).catch(function () { location.href = url; });
   }
+  // ------------------------------------------------------------ Fast Wiki navigation & 0ms Map/Time focus (APP-235)
+  var wikiAbort = null;
+  function isWikiUrl(u) {
+    var wikiPath = (base || "") + "/wiki";
+    var rootPath = (base || "") + "/";
+    if (u.pathname === wikiPath) return true;
+    if (u.pathname === rootPath) {
+      var p = u.searchParams;
+      return !p.has("view") && !p.has("board") && !p.has("item") && !p.has("project") && !p.has("agent") && !p.has("tab") && !p.has("q") && !p.has("state") && !p.has("saver") && !p.has("type") && !p.has("source") && !p.has("kind");
+    }
+    return false;
+  }
+  function applyWikiFocus(chart, sourceId, href, push) {
+    var tpl = chart.querySelector('template[data-wiki-ev="' + CSS.escape(sourceId) + '"]');
+    var evEl = chart.querySelector("#wiki-evidence");
+    if (!tpl || !evEl || !tpl.content) return false;
+    var fresh = tpl.content.firstElementChild ? tpl.content.firstElementChild.cloneNode(true) : null;
+    if (!fresh) return false;
+    evEl.replaceWith(fresh);
+    chart.setAttribute("data-selected-id", sourceId);
+    var idx = tpl.getAttribute("data-wiki-idx");
+    Array.prototype.slice.call(chart.querySelectorAll(".wiki-node, .wiki-tmark")).forEach(function (n) {
+      var on = n.getAttribute("data-source-id") === sourceId;
+      n.classList.toggle("is-selected", on);
+      if (on) n.setAttribute("aria-current", "true"); else n.removeAttribute("aria-current");
+      var dot = n.querySelector(".wiki-node-dot");
+      if (dot) dot.setAttribute("r", on ? "9" : "6.5");
+      var br = n.querySelector(".wiki-bridge-ring");
+      if (br) br.setAttribute("r", on ? "12.5" : "10");
+    });
+    var edges = Array.prototype.slice.call(chart.querySelectorAll(".wiki-edge"));
+    edges.forEach(function (e) {
+      var on = e.getAttribute("data-source-id") === sourceId;
+      e.classList.toggle("is-active", on);
+      e.classList.toggle("is-dim", !on && edges.length > 1);
+    });
+    Array.prototype.slice.call(document.querySelectorAll('.wiki article[id^="source-"]')).forEach(function (art) {
+      art.classList.toggle("is-focused", idx !== null && art.id === "source-" + idx);
+    });
+    Array.prototype.slice.call(document.querySelectorAll(".wiki-views a")).forEach(function (a) {
+      var raw = a.getAttribute("href");
+      if (!raw) return;
+      var lu = new URL(raw, location.href);
+      if (lu.searchParams.get("view") === "map" || lu.searchParams.get("view") === "time") {
+        lu.searchParams.set("focus", sourceId);
+        a.setAttribute("href", lu.pathname + lu.search);
+      }
+    });
+    if (href && push) {
+      var nextU = new URL(href, location.href);
+      history.replaceState({ wiki: true, focus: sourceId }, "", nextU.pathname + nextU.search + nextU.hash);
+    }
+    return true;
+  }
+  function swapWiki(url, push) {
+    if (!main) { location.href = url; return; }
+    if (wikiAbort) wikiAbort.abort();
+    wikiAbort = typeof AbortController === "function" ? new AbortController() : null;
+    main.setAttribute("aria-busy", "true");
+    return fetch(url, {
+      credentials: "same-origin",
+      headers: { "X-Tabor-Wiki": "1", Accept: "application/json" },
+      signal: wikiAbort ? wikiAbort.signal : undefined,
+    }).then(function (res) {
+      if (!res.ok || res.redirected) throw new Error("load");
+      var ct = res.headers.get("content-type") || "";
+      if (ct.indexOf("application/json") < 0) throw new Error("html");
+      return res.json();
+    }).then(function (d) {
+      main.removeAttribute("aria-busy");
+      main.innerHTML = d.wiki;
+      var layout = document.querySelector(".layout");
+      var oldSide = document.querySelector("aside.side");
+      if (oldSide) oldSide.remove();
+      if (d.side && layout) {
+        var wrap = document.createElement("div");
+        wrap.innerHTML = d.side;
+        if (wrap.firstElementChild) layout.appendChild(wrap.firstElementChild);
+      }
+      if (layout) layout.className = "layout" + (d.layoutCls || "");
+      if (d.bodyClass) document.body.className = d.bodyClass;
+      if (d.title) document.title = d.title;
+      wikiReviewBar = document.querySelector(".wiki-review-bar");
+      wikiReviewBarAnchor = wikiReviewBar ? { parent: wikiReviewBar.parentNode, next: wikiReviewBar.nextSibling } : null;
+      if (typeof d.wikiPendingCount === "number") {
+        Array.prototype.slice.call(document.querySelectorAll('[data-count="wiki-pending"]')).forEach(function (b) {
+          b.textContent = String(d.wikiPendingCount);
+          b.hidden = d.wikiPendingCount === 0;
+        });
+      }
+      var isPending = d.show === "suggested";
+      var pendingLink = document.querySelector('#workspace-rail a[href$="/wiki?show=suggested"]');
+      if (pendingLink) {
+        if (isPending) pendingLink.setAttribute("aria-current", "page");
+        else pendingLink.removeAttribute("aria-current");
+      }
+      if (push) history.pushState({ wiki: true }, "", url);
+      closeDrawer(false);
+      syncModal();
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") return;
+      main.removeAttribute("aria-busy");
+      location.href = url;
+    });
+  }
+
   document.addEventListener("click", function (ev) {
     if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     var a = ev.target.closest("a[href]");
     if (a && a.hasAttribute("data-play")) return;
-    if (!a || a.target) return;
-    var u = new URL(a.href, location.href);
+    if (!a) return;
+    var tgt = a.getAttribute("target");
+    if (tgt) return;
+    var rawHref = a.getAttribute("href");
+    if (!rawHref || rawHref.charAt(0) === "#") return;
+    var u = new URL(rawHref, location.href);
     if (u.origin !== location.origin) return;
+    // 0ms client-side Map/Time evidence swap when clicking a source node/mark/focus link on this page.
+    var chart = a.closest ? a.closest(".wiki-chart") : null;
+    if (chart) {
+      var sourceId = a.getAttribute("data-source-id") || a.getAttribute("data-focus-id");
+      if (sourceId && applyWikiFocus(chart, sourceId, rawHref, true)) {
+        ev.preventDefault();
+        return;
+      }
+    }
+    // Fast partial Wiki navigation when already in the Wiki workspace.
+    if (document.body.classList.contains("view-wiki") && isWikiUrl(u)) {
+      ev.preventDefault();
+      swapWiki(u.pathname + u.search, true);
+      return;
+    }
     var here = new URL(location.href);
     var opening = u.searchParams.has("item") && sameView(u, here);
     var closing = (a.id === "close-item" || a.classList.contains("scrim")) && !u.searchParams.has("item");
@@ -689,7 +994,14 @@
     x.sort(); y.sort();
     return a.pathname === b.pathname && x.toString() === y.toString();
   }
-  window.addEventListener("popstate", function () { swapSide(location.pathname + location.search, false); });
+  window.addEventListener("popstate", function () {
+    var u = new URL(location.href);
+    if (document.body.classList.contains("view-wiki") && isWikiUrl(u)) {
+      swapWiki(u.pathname + u.search, false);
+      return;
+    }
+    swapSide(location.pathname + location.search, false);
+  });
 
   // ------------------------------------------------------------ drag a card onto a board
   var dragId = null;
@@ -780,7 +1092,11 @@
       case "A": var all = document.querySelector('.head form[data-review="keep"]'); if (all && !all.hidden) all.requestSubmit(); break;
       case "u": undo(); break;
       case "o": case "Enter": if (cur && t === document.body) { cur.querySelector("a.ct").click(); } else return; break;
-      case "Escape": var close = document.getElementById("close-item"); if (close) close.click(); else return; break;
+      case "Escape":
+        if (menuToggle && menuToggle.open && !wide.matches) { closeDrawer(true); break; }
+        var close = document.getElementById("close-item");
+        if (close) close.click(); else return;
+        break;
       case "/": var q = document.getElementById("q"); if (q) q.focus(); break;
       default: return;
     }

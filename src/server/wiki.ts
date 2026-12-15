@@ -221,9 +221,9 @@ export class Wiki {
     this.#drafts.delete(id);
   }
 
-  #resolve(actor: Actor, target: Target) {
+  #resolve(actor: Actor, target: Target, prefetched?: ReadonlyMap<string, ShelfItem>) {
     const id = target.source;
-    const item = this.#shelf.get({ actor, id });
+    const item = prefetched ? (prefetched.get(id) ?? null) : this.#shelf.get({ actor, id });
     if (!item || item.state !== "kept") return null;
     const title = item.title || item.text || item.url || "";
     const author = item.savers[0]?.by;
@@ -247,6 +247,136 @@ export class Wiki {
     return { id, title, author, finding: { index, version: page.version, ...page.body.findings[index]! },
       notes: workNotes(this.#shelf, actor, id).filter(n => n.finding === undefined || n.currentIndex === index),
       uses: (itemUses(this.#shelf, actor, id).uses ?? []).filter(u => u.page?.findings?.some(f => f.currentIndex === index)) };
+  }
+
+  /** Batch-load items for a list of source IDs in chunks of 2,000 through the store's read filter. */
+  #loadItems(actor: Actor, ids: Iterable<string>): Map<string, ShelfItem> {
+    const unique = [...new Set(ids)];
+    const out = new Map<string, ShelfItem>();
+    for (let i = 0; i < unique.length; i += 2000) {
+      for (const [id, item] of this.#shelf.getMany({ actor, ids: unique.slice(i, i + 2000) })) out.set(id, item);
+    }
+    return out;
+  }
+
+  /** Batched lightweight eligibility checker matching #resolve without per-source workNotes() or currentPage() SQL. */
+  #canResolveChecker(_actor: Actor, items: ReadonlyMap<string, ShelfItem>, targets: Iterable<Target>): (target: Target) => boolean {
+    const noteSourceIds = new Set<string>();
+    const pageSourceIds = new Set<string>();
+    for (const target of targets) {
+      const item = items.get(target.source);
+      if (!item || item.state !== "kept") continue;
+      if (target.anchor.startsWith("note-")) {
+        if (item.kind === "page" ? Boolean(item.reference) : item.visibility === "shared") {
+          noteSourceIds.add(target.source);
+          if (item.kind === "page") pageSourceIds.add(target.source);
+        }
+      } else if (item.kind === "page" && item.reference) {
+        pageSourceIds.add(target.source);
+      }
+    }
+    const pagePosBySource = new Map<string, Map<string, number | null> | null>();
+    const pageExists = new Set<string>();
+    const queryChunks = <Row>(ids: Set<string>, sqlFor: (ph: string) => string): Row[] => {
+      const out: Row[] = [];
+      const list = [...ids];
+      for (let i = 0; i < list.length; i += 500) {
+        const chunk = list.slice(i, i + 500);
+        const ph = chunk.map(() => "?").join(",");
+        out.push(...(this.#shelf.db.prepare(sqlFor(ph)).all(...chunk) as Row[]));
+      }
+      return out;
+    };
+    if (pageSourceIds.size) {
+      const rows = queryChunks<{ id: string; doc: unknown }>(
+        pageSourceIds,
+        (ph) => `SELECT id, CASE WHEN type='research' THEN doc END AS doc FROM pages WHERE id IN (${ph}) AND type IN ('research','report')`,
+      );
+      for (const r of rows) {
+        pageExists.add(r.id);
+        pagePosBySource.set(r.id, r.doc != null ? positions(r.doc) : null);
+      }
+    }
+    const notesBySource = new Map<string, Map<string, string | null>>();
+    if (noteSourceIds.size) {
+      const rows = queryChunks<{ id: string; source_id: string; source_kind: string; finding_key: string | null }>(
+        noteSourceIds,
+        (ph) => `SELECT id, source_id, source_kind, finding_key FROM article_contributions WHERE source_id IN (${ph})`,
+      );
+      for (const r of rows) {
+        const item = items.get(r.source_id);
+        if (!item) continue;
+        const expectedKind = item.kind === "page" ? "page" : "item";
+        if (r.source_kind !== expectedKind) continue;
+        if (expectedKind === "page" && !pageExists.has(r.source_id)) continue;
+        let map = notesBySource.get(r.source_id);
+        if (!map) { map = new Map(); notesBySource.set(r.source_id, map); }
+        map.set(r.id, r.finding_key == null ? null : String(r.finding_key));
+      }
+    }
+    const resolved = new Map<string, boolean>();
+    return (target: Target): boolean => {
+      const k = target.source + (target.anchor ? "-" + target.anchor : "");
+      if (resolved.has(k)) return resolved.get(k)!;
+      const item = items.get(target.source);
+      let ok = false;
+      if (item && item.state === "kept") {
+        if (target.anchor.startsWith("note-")) {
+          if (item.kind === "page" ? Boolean(item.reference) : item.visibility === "shared") {
+            const noteId = target.anchor.slice(5);
+            const notes = notesBySource.get(target.source);
+            if (notes && notes.has(noteId)) {
+              const findingKey = notes.get(noteId)!;
+              if (findingKey === null) ok = true;
+              else ok = pagePosBySource.get(target.source)?.get(findingKey) != null;
+            }
+          }
+        } else if (item.kind !== "page") {
+          ok = !target.anchor && item.visibility === "shared";
+        } else if (item.reference) {
+          const pos = pagePosBySource.get(target.source);
+          ok = pos != null && pos.get(target.anchor) != null;
+        }
+      }
+      resolved.set(k, ok);
+      return ok;
+    };
+  }
+
+  #eligiblePending(eligible: (subject: Subject) => boolean): Array<{ id: string; link: Link; subject: Subject }> {
+    return [...this.#pending.entries()].flatMap(([id, link]) => {
+      if (this.#links.has(id)) return [];
+      const subject = this.#subjects.get(link.subject);
+      if (!subject || !eligible(subject)) return [];
+      const matches = this.#matches(link.label);
+      if (matches.length !== 1 || matches[0]!.id !== link.subject) return [];
+      return [{ id, link, subject }];
+    });
+  }
+
+  /** Batched owner-only pending counts matching ownerView's exact eligibility rules without loading approved links. */
+  ownerPendingSummary(actor: Actor, includeArchives = false): { suggestedTopicsCount: number; suggestedLinksCount: number; total: number } {
+    this.#owner(actor);
+    if (!this.#drafts.size && !this.#pending.size) {
+      return { suggestedTopicsCount: 0, suggestedLinksCount: 0, total: 0 };
+    }
+    const eligible = (subject: Subject) => this.#visible(actor, subject) && (includeArchives || !this.#archived.has(subject.id));
+    const draftCandidates = [...this.#drafts.values()].filter(d =>
+      !this.#subjects.has(d.subject.id) && !this.#matches(d.subject.name).length,
+    );
+    const pendingCandidates = this.#eligiblePending(eligible);
+    if (!draftCandidates.length && !pendingCandidates.length) {
+      return { suggestedTopicsCount: 0, suggestedLinksCount: 0, total: 0 };
+    }
+    const sourceIds = new Set<string>();
+    const targets: Target[] = [];
+    for (const d of draftCandidates) for (const l of d.links) { sourceIds.add(l.source); targets.push(l); }
+    for (const p of pendingCandidates) { sourceIds.add(p.link.source); targets.push(p.link); }
+    const items = this.#loadItems(actor, sourceIds);
+    const canResolve = this.#canResolveChecker(actor, items, targets);
+    const suggestedTopicsCount = draftCandidates.filter(d => d.links.every(canResolve)).length;
+    const suggestedLinksCount = pendingCandidates.filter(p => canResolve(p.link)).length;
+    return { suggestedTopicsCount, suggestedLinksCount, total: suggestedTopicsCount + suggestedLinksCount };
   }
 
   // Bound source resolution on Home. Only consider accepted links, newest additions first.
@@ -318,38 +448,154 @@ export class Wiki {
     return { pages, sources };
   }
 
+  /** Batch-hydrate a window of targets (<= 20) in O(1) SQL queries without per-source currentPage/workNotes/audit writes. */
+  #resolveWindow(
+    actor: Actor,
+    windowEntries: Array<[string, { link: Link; backlinks: string[] }]>,
+    prefetched: ReadonlyMap<string, ShelfItem>,
+    includeUses: boolean,
+  ) {
+    type ResolvedSource = (
+      | { id: string; title: string; author: string; finding: null; note: string | undefined; notes: ReturnType<typeof workNotes>; uses: never[] }
+      | { id: string; title: string; author: string; finding: null; note?: never; notes: ReturnType<typeof workNotes>; uses: NonNullable<ReturnType<typeof itemUses>["uses"]> }
+      | { id: string; title: string; author: string; finding: ResearchPageBody["findings"][number] & { index: number; version: number }; note?: never; notes: ReturnType<typeof workNotes>; uses: NonNullable<ReturnType<typeof itemUses>["uses"]> }
+    ) & { backlinks: string[] };
+    const sources = new Map<string, ResolvedSource>();
+    if (!windowEntries.length) return sources;
+
+    const pageIds = new Set<string>();
+    const allIds = new Set<string>();
+    for (const [, meta] of windowEntries) {
+      const item = prefetched.get(meta.link.source);
+      if (!item || item.state !== "kept") continue;
+      allIds.add(meta.link.source);
+      if (item.kind === "page") pageIds.add(meta.link.source);
+    }
+
+    const pagesById = new Map<string, { version: number; body: ResearchPageBody | null; pos: Map<string, number | null> }>();
+    if (pageIds.size) {
+      const ids = [...pageIds];
+      const ph = ids.map(() => "?").join(",");
+      const rows = this.#shelf.db.prepare(
+        `SELECT id, type, version, CASE WHEN type='research' THEN doc END AS doc FROM pages WHERE id IN (${ph}) AND type IN ('research','report')`,
+      ).all(...ids) as Array<{ id: string; type: string; version: number; doc: unknown }>;
+      for (const r of rows) {
+        const body = r.type === "research" && typeof r.doc === "string" ? (JSON.parse(r.doc) as ResearchPageBody) : null;
+        pagesById.set(r.id, { version: Number(r.version), body, pos: positions(r.doc) });
+      }
+    }
+
+    const notesById = new Map<string, ReturnType<typeof workNotes>>();
+    if (allIds.size) {
+      const ids = [...allIds];
+      const ph = ids.map(() => "?").join(",");
+      const rows = this.#shelf.db.prepare(
+        `SELECT id, source_id, source_kind, by, at, text, work, finding, version, finding_key FROM article_contributions WHERE source_id IN (${ph}) ORDER BY at, id`,
+      ).all(...ids) as Array<{
+        id: string; source_id: string; source_kind: string; by: string; at: string;
+        text: string; work: string; finding: number | null; version: number | null; finding_key: string | null;
+      }>;
+      for (const r of rows) {
+        const item = prefetched.get(r.source_id);
+        if (!item) continue;
+        const expectedKind = item.kind === "page" ? "page" : "item";
+        if (r.source_kind !== expectedKind) continue;
+        if (expectedKind === "page" && !pagesById.has(r.source_id)) continue;
+        const at = expectedKind === "page" ? pagesById.get(r.source_id)?.pos : undefined;
+        const fk = r.finding_key == null ? null : String(r.finding_key);
+        const note = {
+          id: String(r.id),
+          by: String(r.by),
+          at: String(r.at),
+          text: String(r.text),
+          work: String(r.work),
+          ...(r.finding != null ? { finding: Number(r.finding), version: Number(r.version) } : {}),
+          ...(fk !== null ? { currentIndex: at?.get(fk) ?? null } : {}),
+        };
+        const list = notesById.get(r.source_id);
+        if (list) list.push(note);
+        else notesById.set(r.source_id, [note]);
+      }
+    }
+
+    const usesCache = new Map<string, ReturnType<typeof itemUses>["uses"]>();
+    const usesOf = (id: string) => {
+      if (!includeUses) return [];
+      let u = usesCache.get(id);
+      if (!u) { u = itemUses(this.#shelf, actor, id).uses ?? []; usesCache.set(id, u); }
+      return u;
+    };
+
+    for (const [target, meta] of windowEntries) {
+      const link = meta.link;
+      const id = link.source;
+      const item = prefetched.get(id);
+      if (!item || item.state !== "kept") continue;
+      const title = item.title || item.text || item.url || "";
+      const author = item.savers[0]?.by;
+      const itemNotes = notesById.get(id) ?? [];
+      if (link.anchor.startsWith("note-")) {
+        if (item.kind === "page" ? !item.reference : item.visibility !== "shared") continue;
+        const note = itemNotes.find(n => "note-" + n.id === link.anchor);
+        if (!note || note.currentIndex === null) continue;
+        sources.set(target, { id, title, author, finding: null, note: note.id, notes: [note], uses: [], backlinks: meta.backlinks });
+        continue;
+      }
+      if (item.kind !== "page") {
+        if (link.anchor || item.visibility !== "shared") continue;
+        sources.set(target, { id, title, author, finding: null, notes: itemNotes, uses: usesOf(id) ?? [], backlinks: meta.backlinks });
+        continue;
+      }
+      if (!item.reference) continue;
+      const page = pagesById.get(id);
+      if (!page?.body) continue;
+      const index = page.pos.get(link.anchor);
+      if (index == null) continue;
+      const finding = page.body.findings[index];
+      if (!finding) continue;
+      sources.set(target, {
+        id,
+        title,
+        author,
+        finding: { index, version: page.version, ...finding },
+        notes: itemNotes.filter(n => n.finding === undefined || n.currentIndex === index),
+        uses: includeUses ? (usesOf(id) ?? []).filter(u => u.page?.findings?.some(f => f.currentIndex === index)) : [],
+        backlinks: meta.backlinks,
+      });
+    }
+    return sources;
+  }
+
   // Owner-only view for /wiki: includes valid pending drafts (suggested topics) and pending links alongside approved ones.
   // Never called by MCP shelf_wiki, search entries, Home highlights, or non-owners.
   ownerView(
     actor: Actor,
     includeArchives = false,
-    filter: { subject?: string; source?: string; kind?: string; show?: WikiShow } = {},
+    filter: { subject?: string; source?: string; kind?: string; show?: WikiShow; offset?: number; limit?: number; includeUses?: boolean } = {},
   ) {
     this.#owner(actor);
     const show: WikiShow = filter.show ?? "all";
-    const resolve = (target: Target) => this.#resolve(actor, target);
-    const checked = new Map<string, ReturnType<typeof resolve>>();
-    const resolveTarget = (targetKey: string, target: Target) => {
-      if (!checked.has(targetKey)) checked.set(targetKey, resolve(target));
-      return checked.get(targetKey);
-    };
     const targetOf = (link: Target) => link.source + (link.anchor ? "-" + link.anchor : "");
     const eligible = (subject: Subject) => this.#visible(actor, subject) && (includeArchives || !this.#archived.has(subject.id));
+    const prefetchIds = new Set<string>();
+    const prefetchTargets: Target[] = [];
+    for (const d of this.#drafts.values()) for (const l of d.links) { prefetchIds.add(l.source); prefetchTargets.push(l); }
+    for (const l of this.#pending.values()) { prefetchIds.add(l.source); prefetchTargets.push(l); }
+    if (show === "all" || show === "approved") {
+      for (const l of this.#links.values()) {
+        const subject = this.#subjects.get(l.subject);
+        if (subject && eligible(subject)) { prefetchIds.add(l.source); prefetchTargets.push(l); }
+      }
+    }
+    const prefetched = prefetchIds.size ? this.#loadItems(actor, prefetchIds) : new Map<string, ShelfItem>();
+    const canResolve = this.#canResolveChecker(actor, prefetched, prefetchTargets);
 
     const validDrafts = [...this.#drafts.values()].filter(d =>
       !this.#subjects.has(d.subject.id) &&
       !this.#matches(d.subject.name).length &&
-      d.links.every(link => Boolean(resolveTarget(targetOf(link), link))),
+      d.links.every(canResolve),
     );
-    const validPending = [...this.#pending.entries()].flatMap(([id, link]) => {
-      if (this.#links.has(id)) return [];
-      const subject = this.#subjects.get(link.subject);
-      if (!subject || !eligible(subject)) return [];
-      const matches = this.#matches(link.label);
-      if (matches.length !== 1 || matches[0]!.id !== link.subject) return [];
-      if (!resolveTarget(targetOf(link), link)) return [];
-      return [{ id, link, subject }];
-    });
+    const validPending = this.#eligiblePending(eligible).filter(({ link }) => canResolve(link));
 
     type Candidate = {
       subject: Subject;
@@ -416,7 +662,7 @@ export class Wiki {
       selected.add(targetOf(c.link));
     }
 
-    const sources = new Map<string, NonNullable<ReturnType<typeof resolve>> & { backlinks: string[] }>();
+    const targetMeta = new Map<string, { link: Link; backlinks: string[] }>();
     const pages = new Map<string, Omit<Subject, "readers"> & {
       archived: boolean;
       suggested: boolean;
@@ -436,12 +682,10 @@ export class Wiki {
 
     for (const c of candidates) {
       const target = targetOf(c.link);
-      if (!selected.has(target)) continue;
-      const visible = resolveTarget(target, c.link);
-      if (!visible) continue;
-      if (!sources.has(target)) sources.set(target, { ...visible, backlinks: [] });
-      const backlinks = sources.get(target)!.backlinks;
-      if (!backlinks.includes(c.subject.id)) backlinks.push(c.subject.id);
+      if (!selected.has(target) || !canResolve(c.link)) continue;
+      let meta = targetMeta.get(target);
+      if (!meta) { meta = { link: c.link, backlinks: [] }; targetMeta.set(target, meta); }
+      if (!meta.backlinks.includes(c.subject.id)) meta.backlinks.push(c.subject.id);
       if (!pages.has(c.subject.id)) {
         const { id, kind, name, aliases } = c.subject;
         pages.set(id, {
@@ -471,9 +715,23 @@ export class Wiki {
     for (const p of pages.values()) {
       p.links.sort((a, b) => Number(b.suggested) - Number(a.suggested) || Number(b.pinned) - Number(a.pinned));
     }
+
+    // Hydrate notes/uses/findings in O(1) batched SQL only for the requested page window (APP-232 / APP-235).
+    const allTargets = [...targetMeta.entries()];
+    const offset = filter.offset ?? 0;
+    const windowEntries = filter.limit !== undefined ? allTargets.slice(offset, offset + filter.limit) : allTargets;
+    const totalSources = allTargets.length;
+    const sources = this.#resolveWindow(actor, windowEntries, prefetched, filter.includeUses !== false);
+    const itemsById = new Map<string, ShelfItem>();
+    for (const s of sources.values()) {
+      const it = prefetched.get(s.id);
+      if (it) itemsById.set(s.id, it);
+    }
     return {
       pages,
       sources,
+      itemsById,
+      totalSources,
       suggestedTopicsCount: validDrafts.length,
       suggestedLinksCount: validPending.length,
     };
@@ -482,44 +740,51 @@ export class Wiki {
 
 export type WikiShow = "all" | "approved" | "suggested";
 
-import type { ShelfWikiInput, ShelfWikiManageInput, ShelfWikiSuggestInput } from "../generated/types.ts";
+import type { ResearchPageBody, ShelfItem, ShelfWikiInput, ShelfWikiManageInput, ShelfWikiSuggestInput } from "../generated/types.ts";
 import { ShelfError } from "../store/index.ts";
 import { thirdParty } from "../tools/third-party.ts";
 
-function paginateWiki<P extends { links: { target: string }[] }, S extends Record<string, unknown>>(
+function buildWikiPayload<P extends { links: { target: string }[] }, S extends Record<string, unknown>>(
   pages: Map<string, P>,
-  sources: Map<string, S>,
-  offset = 0,
+  entries: Array<[string, S]>,
+  offset: number,
+  total: number,
 ) {
-  const slice = [...sources].slice(offset, offset + 20);
-  const keys = new Set(slice.map(([target]) => target));
+  const keys = new Set(entries.map(([target]) => target));
   return {
     pages: [...pages.values()].flatMap(page => {
       const links = page.links.filter(l => keys.has(l.target));
       return links.length ? [{ ...page, links }] : [];
     }),
-    sources: slice.map(([target, source]) => ({ target, ...source })),
-    ...(offset + slice.length < sources.size ? { next: offset + slice.length } : {}),
+    sources: entries.map(([target, source]) => ({ target, ...source })),
+    ...(offset + entries.length < total ? { next: offset + entries.length } : {}),
     thirdParty: thirdParty(["pages", "sources"]),
   };
 }
 
 export function readWiki(shelf: Shelf, actor: Actor, input: ShelfWikiInput) {
+  const offset = input.offset ?? 0;
   const { pages, sources } = new Wiki(shelf).view(actor, input.includeArchives, input);
-  return paginateWiki(pages, sources, input.offset ?? 0);
+  return buildWikiPayload(pages, [...sources].slice(offset, offset + 20), offset, sources.size);
 }
 
-export function readOwnerWiki(shelf: Shelf, actor: Actor, input: ShelfWikiInput & { show?: WikiShow } = {}) {
-  const { pages, sources, suggestedTopicsCount, suggestedLinksCount } = new Wiki(shelf).ownerView(
+export function readOwnerWiki(shelf: Shelf, actor: Actor, input: ShelfWikiInput & { show?: WikiShow; includeUses?: boolean } = {}) {
+  const offset = input.offset ?? 0;
+  const { pages, sources, itemsById, totalSources, suggestedTopicsCount, suggestedLinksCount } = new Wiki(shelf).ownerView(
     actor,
     input.includeArchives,
-    input,
+    { ...input, offset, limit: 20 },
   );
   return {
-    ...paginateWiki(pages, sources, input.offset ?? 0),
+    ...buildWikiPayload(pages, [...sources], offset, totalSources),
+    itemsById,
     suggestedTopicsCount,
     suggestedLinksCount,
   };
+}
+
+export function readOwnerWikiSummary(shelf: Shelf, actor: Actor, includeArchives = false) {
+  return new Wiki(shelf).ownerPendingSummary(actor, includeArchives);
 }
 
 function checkRevision(shelf: Shelf, actor: Actor, link: { source?: string; version?: number }) {

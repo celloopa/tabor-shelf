@@ -329,9 +329,13 @@ test("pages render with 0 items and with 100: counts, the first 50 rows, and kee
   const keepAll = /<form [^>]*data-review="keep">(?:(?!<\/form>).)*Keep all 50<\/button><\/form>/s.exec(full)![0];
   assert.equal(keepAll.match(/name="ids"/g)!.length, 50);
   assert.match(full, /<kbd>a<\/kbd> keep/);
-  // Home is the boards: the loose New saves stack carries the count.
-  const home = await (await h.req("/", { cookie: s.cookie })).text();
-  assert.match(home, /<b class="newn">100 new<\/b>/);
+  // Boards carries the loose New saves stack count; owner root `/` shows the Wiki saves-only path.
+  const boards = await (await h.req("/?view=boards", { cookie: s.cookie })).text();
+  assert.match(boards, /<b class="newn">100 new<\/b>/);
+  const root = await (await h.req("/", { cookie: s.cookie })).text();
+  assert.match(root, /class="wiki-saves-only"/);
+  assert.match(root, /href="\/\?view=all&amp;state=suggested"/);
+  assert.match(root, /href="\/\?view=boards"/);
 });
 
 test("tabs, search and filters: kept and tossed items sit in their tabs; a search and a saver filter narrow the list", async () => {
@@ -410,8 +414,21 @@ test("the kit's stylesheets stay served for typed pages; the library page (APP-9
   assert.match(html, /<html lang="en">/);
   const sheets = [...html.matchAll(/<link rel="stylesheet" href="\/assets\/([^"?]+)\?v=/g)].map((m) => m[1]);
   assert.deepEqual(sheets, ["shelf.css"]);
-  // The sections: Boards (home), Projects, Trail; the current one marked for assistive tech.
-  assert.match(html, /<nav class="tabs" aria-label="Sections"><a href="\/" aria-current="page">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  // Ordered sections: Wiki, Boards, Projects, Agents, Trail; Wiki current at owner root, Boards on index and board detail.
+  const b = p.shelf.proposeBoardSet({ actor: p.owner, boards: [{ name: "Refs", intention: "R.", itemIds: [] }] }).proposal;
+  const boardId = p.shelf.approveProposal({ actor: p.owner, id: b.id }).boards[0]!.id;
+  assert.match(html, /<nav class="tabs" aria-label="Sections"><a href="\/wiki">Wiki<\/a><a href="\/\?view=boards">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  const rootHtml = await (await p.req("/", { cookie: s.cookie })).text();
+  assert.match(rootHtml, /<nav class="tabs" aria-label="Sections"><a href="\/wiki" aria-current="page">Wiki<\/a><a href="\/\?view=boards">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  const boardsHtml = await (await p.req("/?view=boards", { cookie: s.cookie })).text();
+  assert.match(boardsHtml, /<nav class="tabs" aria-label="Sections"><a href="\/wiki">Wiki<\/a><a href="\/\?view=boards" aria-current="page">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  const boardDetailHtml = await (await p.req(`/?board=${boardId}`, { cookie: s.cookie })).text();
+  assert.match(boardDetailHtml, /<nav class="tabs" aria-label="Sections"><a href="\/wiki">Wiki<\/a><a href="\/\?view=boards" aria-current="page">Boards<\/a><a href="\/\?view=projects">Projects<\/a><a href="\/\?view=agents">Agents<\/a><a href="\/\?view=trail">Trail<\/a><\/nav>/);
+  for (const doc of [rootHtml, boardsHtml, boardDetailHtml]) {
+    const tabs = /<nav class="tabs"[^>]*>.*?<\/nav>/s.exec(doc)![0];
+    assert.equal((tabs.match(/aria-current="page"/g) ?? []).length, 1);
+  }
+  assert.equal((/<nav class="rail"[^>]*>.*?<\/nav>/s.exec(html)![0].match(/aria-current="page"/g) ?? []).length, 1);
   // Every button is a kit Button with a style and a size, except a board chip in add-to-board and the parts of the
   // Use segmented control.
   for (const b of html.match(/<button[^>]*>/g)!) assert.match(b, /class="(kit-button[^"]*" data-style="(primary|secondary|quiet)" data-size="(compact|touch)"|chip")|aria-pressed="(true|false)" data-action="life"/, b);

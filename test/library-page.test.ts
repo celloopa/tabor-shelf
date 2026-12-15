@@ -59,23 +59,23 @@ test("parseView: boards, a board's filters, everything with its filters, project
   assert.deepEqual(parseView({ view: "projects" }).view, { kind: "projects" });
 });
 
-test("home is the boards: a stack per board with its new count and top tags, the loose New saves and kept stacks", async () => {
+test("boards index: a stack per board with its new count and top tags, the loose New saves and kept stacks", async () => {
   const h = setup();
   const ids = h.kept(["Grid notes", "Type scale", "Spacing"], [["design", "typography"], ["typography"], ["design"]]);
   const b = h.board("Layout <i>refs</i>", ids);
   const fresh = h.shelf.save({ actor: h.researcher, url: "https://example.com/lib/fresh" }).item!.id;
   h.shelf.fileItems({ actor: h.owner, board: b.id, itemIds: [fresh] });
   const s = await h.session();
-  const home = await h.html(s, "/");
-  assert.match(home, /<a class="stack" href="\/\?board=[^"]+" data-board="[^"]+">/);
-  assert.match(home, /<span class="h">Layout &lt;i&gt;refs&lt;\/i&gt;<\/span><span class="num">4<\/span>/);
-  assert.match(home, /<b class="newn">1 new<\/b>/);
-  assert.match(home, /<span class="tags">(<span class="tag">(typography|design)<\/span>){2}<\/span>/);
-  assert.match(home, /<span class="h">New saves<\/span><span class="num">1<\/span>/);
-  assert.match(home, /<span class="h">Everything kept<\/span><span class="num">3<\/span>/);
+  const boards = await h.html(s, "/?view=boards");
+  assert.match(boards, /<a class="stack" href="\/\?board=[^"]+" data-board="[^"]+">/);
+  assert.match(boards, /<span class="h">Layout &lt;i&gt;refs&lt;\/i&gt;<\/span><span class="num">4<\/span>/);
+  assert.match(boards, /<b class="newn">1 new<\/b>/);
+  assert.match(boards, /<span class="tags">(<span class="tag">(typography|design)<\/span>){2}<\/span>/);
+  assert.match(boards, /<span class="h">New saves<\/span><span class="num">1<\/span>/);
+  assert.match(boards, /<span class="h">Everything kept<\/span><span class="num">3<\/span>/);
   // The rail lists the boards, each a drop target, and the new saves' count.
-  assert.match(home, /<span class="newn" data-count="suggested">1<\/span>/);
-  assert.ok(home.includes(`data-board="${b.id}"`));
+  assert.match(boards, /<span class="newn" data-count="suggested">1<\/span>/);
+  assert.ok(boards.includes(`data-board="${b.id}"`));
 });
 
 test("a board's wall: the filters count and narrow (New, Come back to, Unused, Done), tag chips narrow, keep-all is the new ones", async () => {
@@ -292,16 +292,19 @@ test("home and the janitor show the set's changes against the current boards; no
   h.board("Layout", [a!, b2!]);
   h.shelf.proposeBoardSet({ actor: h.janitor, boards: [{ name: "Layout", intention: "L.", itemIds: [a!, b2!] }, { name: "Room", intention: "R.", itemIds: [] }, { name: "Colour", intention: "C.", itemIds: [c3!] }] });
   const s = await h.session();
-  const home = await h.html(s, "/");
+  const boards = await h.html(s, "/?view=boards");
   // Spare (empty, not in the set) is dropped; Room and Colour are new.
-  assert.match(home, /<span class="h">3 changes to your boards<\/span><span>Adds Room, adds Colour, and 1 more\.<\/span>/);
-  assert.match(home, /See the changes<\/span>/);
-  assert.match(home, /<span class="newn">1 to answer<\/span>/);
+  assert.match(boards, /<span class="h">3 changes to your boards<\/span><span>Adds Room, adds Colour, and 1 more\.<\/span>/);
+  assert.match(boards, /See the changes<\/span>/);
+  assert.match(boards, /<span class="newn">1 to answer<\/span>/);
+  const root = await h.html(s, "/");
+  assert.match(root, /href="\/\?view=janitor"/);
+  assert.match(root, /<span class="newn">1 to answer<\/span>/);
   const jan = await h.html(s, "/?view=janitor");
   assert.match(jan, /<ul class="set-changes"><li>Adds Room, a new board of 0 items<\/li><li>Adds Colour, a new board of 1 item<\/li><li>Drops Spare; its items stay on the shelf<\/li><\/ul>/);
   // One explanation, at a reading measure; no set version anywhere.
   assert.equal((jan.match(/archived with their items/g) ?? []).length, 1);
-  for (const page of [home, jan, await h.html(s, "/?view=trail")]) assert.doesNotMatch(page, /set v\d|Board set v/);
+  for (const page of [root, boards, jan, await h.html(s, "/?view=trail")]) assert.doesNotMatch(page, /set v\d|Board set v/);
 });
 
 test("the shelf's own words: You for the owner, home-zone times, plain filters, the keys only where they work, no empty rail squares", async () => {
@@ -325,14 +328,23 @@ test("the shelf's own words: You for the owner, home-zone times, plain filters, 
   const item = await h.html(s, `/?view=all&item=${fresh}`);
   assert.match(item, /Link saved by researcher, <time/);
   assert.doesNotMatch(item, /class="grab"|Not described yet|Couldn&#39;t describe/);
-  // Every rail row leads with a picture or a drawn mark; the phone's foot reaches Tossed and Connected apps.
+  // Every rail row leads with a picture or a drawn mark; the workspace rail/drawer reaches Tossed, Research pages,
+  // Pending reviews, Collect, Connected apps, and Sign out, and the phone dock carries the four main destinations.
   assert.doesNotMatch(all, /<span class="thumb" aria-hidden="true"><\/span>/);
-  assert.match(all, /<div class="foot-links"><a class="quiet-link" href="\/\?view=all&amp;state=tossed">Tossed/);
-  assert.match(all, /href="\/apps">Connected apps<\/a><form method="post" action="\/signout">/);
-  // Home's count of new matches the New saves stack.
-  const home = await h.html(s, "/");
-  assert.match(home, /<h2>Boards<\/h2><span class="newn">1 new<\/span>/);
-  assert.match(home, /<span class="h">New saves<\/span><span class="num">1<\/span>/);
+  assert.match(all, /id="menu-toggle".*aria-controls="workspace-rail"/);
+  assert.match(all, /href="\/\?view=all&amp;state=suggested".*New saves/);
+  assert.match(all, /href="\/\?view=all&amp;state=kept".*Kept/);
+  assert.match(all, /href="\/\?view=all&amp;kind=page".*Research pages/);
+  assert.match(all, /href="\/\?view=all&amp;state=tossed".*Tossed/);
+  assert.match(all, /href="\/wiki\?show=suggested".*Pending reviews/);
+  assert.match(all, /href="\/collect".*Collect/);
+  assert.match(all, /href="\/apps".*Connected apps/);
+  assert.match(all, /<div class="rail-foot"><form method="post" action="\/signout">/);
+  assert.match(all, /<nav class="dock" aria-label="Quick navigation">/);
+  // Boards' count of new matches the New saves stack.
+  const boards = await h.html(s, "/?view=boards");
+  assert.match(boards, /<h2>Boards<\/h2><span class="newn">1 new<\/span>/);
+  assert.match(boards, /<span class="h">New saves<\/span><span class="num">1<\/span>/);
   const board = await h.html(s, `/?board=${h.shelf.listBoards({ actor: h.owner }).find((b) => b.name === "Boardy")!.id}`);
   assert.match(board, /<nav class="seg" aria-label="Filter by use">/);
   assert.match(board, /<p class="meta">Every agent can read it\.<\/p>/);
@@ -419,20 +431,20 @@ test("a panel filters after the global handoff and citation limits", t => {
   assert.deepEqual(listUses(h.shelf, actor, { panel: { id: one!, known: ["researcher"] } }), []);
 });
 
-test("Home explains a kept recommendation once, drops private sources, and ignores agent-only suggestions", async t => {
+test("Boards explains a kept recommendation once, drops private sources, and ignores agent-only suggestions", async t => {
   const h = setup();
   t.after(() => { h.app.shutdown(); h.shelf.close(); });
   const [id] = h.kept(["Sketch <script>example</script>"]);
   const other = h.shelf.save({ actor: h.researcher, url: "https://example.com/untested" }).item!.id;
   h.board("Drawing", [id!, other]);
   const session = await h.session();
-  const home = await h.html(session, "/");
-  const section = home.split('class="discover"')[1]!.split("</section>")[0]!;
+  const boards = await h.html(session, "/?view=boards");
+  const section = boards.split('class="discover"')[1]!.split("</section>")[0]!;
   assert.match(section, /You saved a reference on this topic/);
   assert.doesNotMatch(section, /Wiki views/);
   assert.equal(section.match(/class="discover-entry"/g)?.length, 1);
   assert.ok(!section.includes(other));
   assert.ok(section.includes("&lt;script&gt;"));
   h.shelf.setVisibility({ actor: h.owner, id: id!, visibility: "private" });
-  assert.doesNotMatch(await h.html(session, "/"), /class="discover"/);
+  assert.doesNotMatch(await h.html(session, "/?view=boards"), /class="discover"/);
 });

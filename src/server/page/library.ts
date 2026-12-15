@@ -25,8 +25,9 @@ export type TrailOnly = "" | "save" | "use" | "janitor";
 /** The page's place: which view, and its own narrowing. Parsed from the query in index.ts. */
 export type View =
   | { kind: "home" }
+  | { kind: "boards" }
   | { kind: "board"; board: string; show: Show; topic: string }
-  | { kind: "all"; state: AllState; q: string; topic: string; saver: string; type: string; source: string }
+  | { kind: "all"; state: AllState; q: string; topic: string; saver: string; type: string; source: string; itemKind?: "page" }
   | { kind: "projects" }
   | { kind: "project"; project: string }
   | { kind: "trail"; only: TrailOnly; days: 7 | 30 }

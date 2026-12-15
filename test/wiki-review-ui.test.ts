@@ -38,14 +38,21 @@ test("APP-227 strict boundary: unapproved suggestions never leak to readWiki, MC
   const mcpSearch = await h.call("reader", "shelf_search", { q: "Reversible gestures" });
   assert.equal(mcpSearch.out.subjects, undefined);
 
-  // Home highlights and Home HTML never expose pending drafts or pending links.
+  // Boards highlights and Boards HTML never expose pending drafts or pending links; owner root renders Wiki Feed.
   const highlights = new Wiki(h.shelf).highlights(h.owner);
   assert.equal(highlights.length, 1);
   assert.equal(highlights[0]!.subject, "sound");
   assert.equal(highlights[0]!.item.id, ids.pMix);
-  const homeHtml = await (await ui.request("/", { headers: { cookie } })).text();
-  assert.ok(!homeHtml.includes("Reversible gestures"), "draft topic must not appear on Home");
-  assert.ok(!homeHtml.includes("Frame-snapped cue markers"), "pending link must not appear on Home");
+  const boardsHtml = await (await ui.request("/?view=boards", { headers: { cookie } })).text();
+  assert.ok(!boardsHtml.includes("Reversible gestures"), "draft topic must not appear on Boards");
+  assert.ok(!boardsHtml.includes("Frame-snapped cue markers"), "pending link must not appear on Boards");
+  const rootHtml = await (await ui.request("/", { headers: { cookie } })).text();
+  assert.match(rootHtml, /class="wiki-review-bar"/);
+  const readerCookie = `${COOKIE}=${ui.sessions.open(readerActor).id}`;
+  const readerRoot = await (await ui.request("/", { headers: { cookie: readerCookie } })).text();
+  assert.ok(!readerRoot.includes("Reversible gestures"), "draft topic must not appear for non-owners");
+  assert.ok(!readerRoot.includes("Frame-snapped cue markers"), "pending link must not appear for non-owners");
+  assert.doesNotMatch(readerRoot, /data-count="wiki-pending"/);
 
   // Owner readOwnerWiki includes valid drafts and pending links with accurate counts and filter support.
   const ownerAll = readOwnerWiki(h.shelf, h.owner, {});

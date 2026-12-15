@@ -373,7 +373,7 @@ function renderMapSvg(groups: SubjectGroup[], items: SourceNode[], selected: num
       const cx = ROUND((h.x + p.x) / 2 + (p.y - h.y) * bend);
       const cy = ROUND((h.y + p.y) / 2 + (h.x - p.x) * bend);
       const state = si === selected ? " is-active" : items.length > 1 ? " is-dim" : "";
-      return `<path class="wiki-edge wiki-edge-${kind} wiki-t${g.theme}${state}" d="M${h.x} ${h.y} Q${cx} ${cy} ${p.x} ${p.y}"/>`;
+      return `<path class="wiki-edge wiki-edge-${kind} wiki-t${g.theme}${state}" data-source-id="${esc(items[si]!.id)}" d="M${h.x} ${h.y} Q${cx} ${cy} ${p.x} ${p.y}"/>`;
     }).join("");
   }).join("");
 
@@ -412,10 +412,10 @@ function renderMapSvg(groups: SubjectGroup[], items: SourceNode[], selected: num
     ].filter(Boolean).join(" ");
     const subNames = item.groupIndices.map(gi => groups[gi]!.page.name).join(", ");
     const aria = `${item.title} (${subNames}${item.allSuggested ? ", suggested" : ""})`;
-    return `<a class="${classes}" href="${esc(opts.focusUrl(item.id))}" aria-label="${esc(aria)}"${isSel ? ' aria-current="true"' : ""}><title>${esc(item.title)}</title>` +
+    return `<a class="${classes}" href="${esc(opts.focusUrl(item.id))}" data-source-id="${esc(item.id)}" data-source-index="${item.index}" aria-label="${esc(aria)}"${isSel ? ' aria-current="true"' : ""}><title>${esc(item.title)}</title>` +
       `<circle class="wiki-hit" cx="${p.x}" cy="${p.y}" r="22"/>` +
       (item.isBridge ? `<circle class="wiki-bridge-ring" cx="${p.x}" cy="${p.y}" r="${dotR + 3.5}"/>` : "") +
-      (isSel ? `<circle class="wiki-sel-ring" cx="${p.x}" cy="${p.y}" r="15"/>` : "") +
+      `<circle class="wiki-sel-ring" cx="${p.x}" cy="${p.y}" r="15"/>` +
       `<circle class="wiki-node-dot" cx="${p.x}" cy="${p.y}" r="${dotR}"/>` +
       `<text class="wiki-node-label" x="${tx}" y="${ty}" text-anchor="${anchor}">${esc(clipChars(item.title, 18))}</text></a>`;
   }).join("");
@@ -458,7 +458,7 @@ function renderTimeMatrix(groups: SubjectGroup[], items: SourceNode[], selected:
           showInlineLabels ? "has-label" : "",
         ].filter(Boolean).join(" ");
         const aria = `${item.title} (${day}, ${g.page.name}${isSuggestedMark ? ", suggested" : ""})`;
-        return `<a class="${classes}" href="${esc(opts.focusUrl(item.id))}" aria-label="${esc(aria)}" title="${esc(item.title)}"${isSel ? ' aria-current="true"' : ""}>` +
+        return `<a class="${classes}" href="${esc(opts.focusUrl(item.id))}" data-source-id="${esc(item.id)}" data-source-index="${item.index}" aria-label="${esc(aria)}" title="${esc(item.title)}"${isSel ? ' aria-current="true"' : ""}>` +
           `<span class="wiki-tdot" aria-hidden="true">${item.index + 1}</span>` +
           (showInlineLabels ? `<span class="wiki-tlabel">${esc(clipChars(item.title, 18))}</span>` : "") +
           `</a>`;
@@ -577,7 +577,8 @@ function renderEvidencePanel(
           context: page.name,
         })
       : "";
-    return `<div class="wiki-ev-link${link.suggested ? " is-suggested" : ""}"><div class="wiki-ev-meta">` +
+    const scopeAttr = link.suggested && link.reviewId ? ` data-action-scope data-review-scope="${esc(link.reviewId)}"` : "";
+    return `<div class="wiki-ev-link${link.suggested ? " is-suggested" : ""}"${scopeAttr}><div class="wiki-ev-meta">` +
       `<a class="wiki-ev-sub wiki-t${g.theme}${g.isSuggested ? " is-suggested" : ""}" href="${esc(opts.subjectUrl(page.id))}"><span class="wiki-swatch" aria-hidden="true"></span>${esc(page.name)}</a>` +
       (link.suggested ? `<span class="wiki-badge wiki-badge-suggested">Suggested</span>` : "") +
       (link.relation ? `<span class="wiki-rel">${esc(link.relation)}</span>` : "") +
@@ -591,15 +592,15 @@ function renderEvidencePanel(
   const siblings = siblingGroup ? siblingGroup.members.filter(si => si !== selected).slice(0, 6) : [];
   const moreBlock = siblingGroup && siblings.length
     ? `<div class="wiki-ev-more"><p class="meta">More in ${esc(siblingGroup.page.name)}</p><div class="chips-row">${
-      siblings.map(si => `<a class="chip" href="${esc(opts.focusUrl(items[si]!.id))}">${esc(clipChars(items[si]!.title, 26))}</a>`).join("")
+      siblings.map(si => `<a class="chip" data-focus-id="${esc(items[si]!.id)}" href="${esc(opts.focusUrl(items[si]!.id))}">${esc(clipChars(items[si]!.title, 26))}</a>`).join("")
     }</div></div>`
     : "";
 
   const stepBlock = view === "time" && (earlier || later)
     ? `<div class="wiki-ev-step">${
-      earlier ? `<a class="quiet-link" href="${esc(opts.focusUrl(earlier.id))}">Earlier: ${esc(clipChars(earlier.title, 18))}</a>` : `<span></span>`
+      earlier ? `<a class="quiet-link" data-focus-id="${esc(earlier.id)}" href="${esc(opts.focusUrl(earlier.id))}">Earlier: ${esc(clipChars(earlier.title, 18))}</a>` : `<span></span>`
     }${
-      later ? `<a class="quiet-link" href="${esc(opts.focusUrl(later.id))}">Later: ${esc(clipChars(later.title, 18))}</a>` : ""
+      later ? `<a class="quiet-link" data-focus-id="${esc(later.id)}" href="${esc(opts.focusUrl(later.id))}">Later: ${esc(clipChars(later.title, 18))}</a>` : ""
     }</div>`
     : "";
 
@@ -638,10 +639,13 @@ export function wikiChart(opts: WikiChartOptions): { html: string; selectedId: s
   const legend = renderLegend(opts.view, items, groups);
   const bars = renderSubjectBars(groups, items, opts);
   const evidence = renderEvidencePanel(opts.view, groups, items, selected, opts);
+  const templates = items.length > 1
+    ? items.map((item, idx) => `<template data-wiki-ev="${esc(item.id)}" data-wiki-idx="${idx}">${renderEvidencePanel(opts.view, groups, items, idx, opts)}</template>`).join("")
+    : "";
 
   return {
     selectedId: items[selected]!.id,
-    html: `<figure class="wiki-chart wiki-chart-${opts.view}"><figcaption>${esc(caption)}</figcaption>` +
-      `<div class="wiki-atlas"><div class="wiki-visual-col">${visual}${legend}${bars}</div>${evidence}</div></figure>`,
+    html: `<figure class="wiki-chart wiki-chart-${opts.view}" data-selected-id="${esc(items[selected]!.id)}"><figcaption>${esc(caption)}</figcaption>` +
+      `<div class="wiki-atlas"><div class="wiki-visual-col">${visual}${legend}${bars}</div>${evidence}</div>${templates}</figure>`,
   };
 }

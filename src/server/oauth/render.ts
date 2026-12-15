@@ -74,19 +74,18 @@ export interface AppView {
   revoked: boolean;
 }
 
-export function appsPage(v: { base: string; csrf: string; now: number; apps: AppView[] }): string {
+export function appsContent(v: { base: string; csrf: string; now: number; apps: AppView[] }): string {
   const live = v.apps.filter((a) => !a.revoked);
   const row = (a: AppView) => `<li class="row">
 <p><strong>${esc(a.name)}</strong> <span class="badge">${a.revoked ? "disconnected" : "connected"}</span></p>
 <p class="meta">${a.documentHost ? `details from ${esc(a.documentHost)}` : "registered itself"} · returns to ${a.redirectHosts.map(esc).join(", ")} · saves as <span class="who">${esc(a.handle)}</span> · key ${esc(a.keyName)}</p>
 <p class="meta">connected <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, v.now))}</time> · ${a.lastUsedAt ? `last used <time datetime="${esc(a.lastUsedAt)}">${esc(ago(a.lastUsedAt, v.now))}</time>` : "not used yet"}</p>
-${a.revoked ? "" : `<form method="post" action="${esc(v.base)}/apps/revoke">${hidden("csrf", v.csrf)}${hidden("key", a.keyName)}${button("secondary", "Disconnect")}</form>`}
+${a.revoked ? "" : `<details class="confirm-action"><summary class="kit-button" data-style="secondary" data-size="touch">Disconnect</summary><div class="confirm-box"><p class="muted">End ${esc(a.name)}'s access immediately?</p><form method="post" action="${esc(v.base)}/apps/revoke">${hidden("csrf", v.csrf)}${hidden("key", a.keyName)}${button("secondary", "Confirm disconnect", { attrs: ' data-action="disconnect" data-action-kind="irreversible"' })}</form></div></details>`}
 </li>`;
-  return layout("Connected apps · Tabor shelf", `<header class="bar"><a class="brand" href="${esc(v.base)}/">Tabor shelf</a></header>
-<main class="pad">
+  return `<div class="pad">
 <h1>Connected apps</h1>
 <p class="muted">Apps you allowed through their own sign-in (a cloud agent such as ChatGPT or Claude). Each saves as an ordinary agent: its saves wait in New saves. Names are each app's own words.</p>
-${live.length ? "" : `<p class="empty">No app is connected.</p>`}
+${live.length ? "" : `<p class="empty">No app is connected. Sign-in starts in the other app.</p>`}
 <ul class="list">${v.apps.map(row).join("")}</ul>
-</main>`, { base: v.base, csrf: v.csrf, bodyClass: "page-apps" });
+</div>`;
 }

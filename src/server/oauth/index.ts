@@ -27,7 +27,7 @@ import type { Actor, Shelf } from "../../store/index.ts";
 import { COOKIE, cspWith, type Page } from "../page/index.ts";
 import { callerOf, RateLimit } from "../rate.ts";
 import { cleanName, DocumentError, fetchDocument, isDocumentId, redirectList, redirectMatches } from "./client-meta.ts";
-import { appsPage, bouncePage, consentPage, oauthErrorPage, type AppView } from "./render.ts";
+import { appsContent, bouncePage, consentPage, oauthErrorPage, type AppView } from "./render.ts";
 import { DOCUMENT_TTL_MS, OAuthStore, SCOPES, UNUSED_CLIENTS_MAX, type Client } from "./store.ts";
 
 /** Registrations a minute per caller address. */
@@ -374,7 +374,13 @@ export function createOAuth(deps: OAuthDeps): OAuth {
       };
     }).reverse();
     page.headers(c);
-    return c.html(appsPage({ base, csrf: s.csrf, now: now(), apps: views }));
+    return c.html(page.workspace(c, s, {
+      title: "Connected apps · Tabor shelf",
+      body: appsContent({ base, csrf: s.csrf, now: now(), apps: views }),
+      current: "none",
+      railActive: "apps",
+      bodyClass: "page-shelf page-apps",
+    }));
   });
 
   routes.post(`${base}/apps/revoke`, limit, async (c) => {

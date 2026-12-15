@@ -204,15 +204,21 @@ kbd { font: var(--fs-meta)/1 var(--font-data); border: var(--line) solid var(--r
 }
 
 
+.menu-toggle { display: none; }
+.menu-btn { list-style: none; }
+.menu-btn::-webkit-details-marker { display: none; }
+.rail-head { display: none; }
+.dock { display: none; }
+
 .layout { display: grid; grid-template-columns: var(--w-rail) minmax(0, 1fr); min-height: calc(100vh - var(--size-3) - var(--s-4)); }
 .layout.has-panel { grid-template-columns: var(--w-rail) minmax(0, 1fr) var(--w-panel); }
 .layout.has-lately { grid-template-columns: var(--w-rail) minmax(0, 1fr) var(--w-lately); }
-main { min-width: 0; padding: var(--s-5) var(--s-6) var(--s-7); border-left: var(--line) solid var(--rule); }
+main { min-width: 0; padding: var(--s-5) var(--s-6) var(--s-7); }
 main:focus { outline: none; }
 .has-panel main, .has-lately main { border-right: var(--line) solid var(--rule); }
 
 /* rail */
-.rail { position: sticky; top: calc(var(--size-3) + var(--s-4)); align-self: start; max-height: calc(100vh - var(--size-3) - var(--s-4)); overflow: auto; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-4) var(--s-3); }
+.rail { position: sticky; top: calc(var(--size-3) + var(--s-4)); align-self: start; max-height: calc(100vh - var(--size-3) - var(--s-4)); overflow: auto; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-4) var(--s-3); border-right: var(--line) solid var(--rule); }
 /* The rail scrolls when it is taller than the window; its rows never squeeze to fit. */
 .rail > * { flex-shrink: 0; }
 .rail h2 { font-size: var(--fs-meta); font-weight: var(--fw-mid); color: var(--muted); padding: var(--s-3) var(--s-2) var(--s-1); }
@@ -623,16 +629,55 @@ a.who-h:hover span:last-child { text-decoration: underline; text-underline-offse
 
 /* ---------------------------------------------------------------- phone and narrow windows */
 @media (max-width: 1023px) {
-  .bar { padding: var(--s-2) var(--s-4); }
-  .search { order: 3; flex-basis: 100%; max-width: none; }
-  /* Four sections: at 390 and 200% text they wrap to a second line rather than scroll Trail out of sight. */
-  .tabs { flex-wrap: wrap; max-width: 100%; }
-  /* Under the item's sheet (a modal over the dimmed page) the tabs aren't reachable, so they don't draw. */
-  body.item-open .bar .tabs { visibility: hidden; }
-  .tabs a { padding: 0 var(--s-2); }
+  .bar { padding: var(--s-2) var(--s-4); gap: var(--s-2) var(--s-3); }
+  .menu-toggle { display: inline-flex; align-items: center; }
+  .menu-btn { min-height: var(--size-4); min-width: var(--size-4); padding: 0 var(--s-3); }
+  .brand { min-height: var(--size-4); }
+  .search { order: 3; flex-basis: 100%; max-width: none; min-height: var(--size-4); }
+  .search input { min-height: var(--size-4); }
+  .tabs { display: none; }
   .layout, .layout.has-panel, .layout.has-lately { grid-template-columns: minmax(0, 1fr); }
   .rail, .side.lately { display: none; }
-  main, .has-panel main, .has-lately main { padding: var(--s-4) var(--s-4) var(--s-7); border: 0; }
+  body:has(#menu-toggle[open]) { overflow: hidden; }
+  body:has(#menu-toggle[open]) .bar { z-index: 40; }
+  body:has(#menu-toggle[open]) .bar .search { display: none; }
+  body:has(#menu-toggle[open]) .rail {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: calc(var(--size-4) + var(--s-4));
+    bottom: 0;
+    z-index: 35;
+    max-height: none;
+    background: var(--raised);
+    border-right: 0;
+    border-top: var(--line) solid var(--rule);
+    padding: var(--s-4) var(--s-4) calc(var(--size-tile) + env(safe-area-inset-bottom));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .rail-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 0 var(--s-2) var(--s-2); border-bottom: var(--line) solid var(--rule); margin-bottom: var(--s-2); font-weight: var(--fw-strong); }
+  .rail .rb { min-height: var(--size-4); }
+  main, .has-panel main, .has-lately main { padding: var(--s-4) var(--s-4) calc(var(--size-tile) + env(safe-area-inset-bottom)); border: 0; }
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    display: flex; align-items: stretch; justify-content: space-evenly; gap: var(--s-1);
+    padding: var(--s-1) var(--s-2) calc(var(--s-1) + env(safe-area-inset-bottom));
+    background: var(--raised); border-top: var(--line) solid var(--rule);
+  }
+  .dock-item {
+    position: relative; flex: 1 1 0; min-width: var(--size-4); min-height: var(--size-4);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1);
+    padding: var(--s-1); border-radius: var(--r-2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-mid); text-decoration: none; text-align: center;
+  }
+  .dock-item:hover { background: var(--hover); color: var(--ink); }
+  .dock-item[aria-current="page"] { background: var(--sunken); color: var(--ink); font-weight: var(--fw-strong); }
+  .dock-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .dock-label { overflow-wrap: anywhere; line-height: var(--lh-tight); }
+  .dock-badge { position: absolute; top: var(--s-1); right: var(--s-1); min-height: var(--s-4); padding: 0 var(--s-1); }
+  .toast { bottom: calc(var(--size-mini) + var(--s-3) + env(safe-area-inset-bottom)); }
+  body.item-open .dock { visibility: hidden; }
   .filters { align-items: stretch; }
   .filters .seg, .filters > .chips-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--s-4)); padding-right: var(--s-4); }
   .filters .seg::-webkit-scrollbar, .filters > .chips-row::-webkit-scrollbar { display: none; }
@@ -651,7 +696,7 @@ a.who-h:hover span:last-child { text-decoration: underline; text-underline-offse
   body.item-open { overflow: hidden; }
   /* The bar behind an open sheet is inert; it isn't drawn either, so large text in it never shows under the sheet. */
   body.item-open .bar { visibility: hidden; }
-  .side.detail { position: fixed; inset: 0; align-self: stretch; justify-self: stretch; z-index: 40; max-height: none; background: none; overflow: hidden; }
+  .side.detail { position: fixed; inset: 0; align-self: stretch; justify-self: stretch; z-index: 45; max-height: none; background: none; overflow: hidden; }
   .side.detail .scrim { display: block; position: absolute; inset: 0; background: var(--scrim); }
   .side.detail .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: var(--s-7); overflow: auto; overscroll-behavior: contain; background: var(--raised); border-radius: var(--r-3) var(--r-3) 0 0; box-shadow: var(--sh-2); }
   .dt { padding: var(--s-4); }
@@ -684,8 +729,10 @@ a.who-h:hover span:last-child { text-decoration: underline; text-underline-offse
 
 /* ---------------------------------------------------------------- a page (an agent's report): a reading column; wide
    tables and code scroll sideways inside their own box, so the page itself never does. */
-.page-report .bar { justify-content: flex-start; }
+.page-report:not(.page-shelf) .bar { justify-content: flex-start; }
 .report { max-width: var(--w-read); margin: 0 auto; padding: var(--s-5) var(--s-4) var(--s-6); min-width: 0; }
+.page-shelf .report { margin: 0; padding: 0; }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
 .report h1 { margin: var(--s-1) 0 var(--s-2); }
 .report .eyebrow a { color: var(--ink); }
 .report .tp-line { margin: 0 0 var(--s-4); font-size: var(--fs-meta); color: var(--muted); }
@@ -720,6 +767,7 @@ a.who-h:hover span:last-child { text-decoration: underline; text-underline-offse
 
 /* ---------------------------------------------------------------- connected apps (APP-109) */
 .page-apps .pad { max-width: var(--w-read); margin: 0 auto; padding: var(--s-5); }
+.page-shelf.page-apps .pad { margin: 0; padding: 0; }
 .page-apps .list { list-style: none; margin: var(--s-4) 0 0; padding: 0; }
 .page-apps .row { padding: var(--s-3) 0; border-bottom: var(--line) solid var(--rule); }
 .page-apps .row p { margin: var(--s-1) 0; }
@@ -843,6 +891,29 @@ details:not([open]) > .article-toggle .when-open, details[open] > .article-toggl
 .sharing textarea, .sharing input:not([type=checkbox]) { width: 100%; min-width: 0; background: var(--raised); color: var(--ink); border: var(--line) solid var(--rule-strong); padding: var(--s-3); font: inherit; border-radius: var(--r-2); }
 .sharing img { max-width: 100%; }
 .sharing button { justify-self: start; }
+.sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: var(--line) solid var(--rule); }
+.sharing-link-row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-block: var(--s-3); }
+.sharing-link-row input { flex: 1 1 var(--w-card); }
+.sharing-preview { margin-block: var(--s-4); padding: var(--s-4); background: var(--raised); border: var(--line) solid var(--rule); border-radius: var(--r-3); box-shadow: var(--sh-1); display: flex; flex-direction: column; gap: var(--s-3); }
+.sharing-preview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.sharing-preview-frame { width: 100%; min-height: calc(var(--size-tile) * 3); border: var(--line) solid var(--rule); border-radius: var(--r-2); background: var(--raised); }
+.sharing label.sharing-rights { display: flex; align-items: flex-start; gap: var(--s-2); margin-block: var(--s-2); }
+.confirm-action { margin-block: var(--s-2); }
+.confirm-action > summary { list-style: none; display: inline-flex; width: fit-content; }
+.confirm-action > summary::-webkit-details-marker { display: none; }
+.confirm-box { margin-top: var(--s-2); padding: var(--s-3); background: var(--sunken); border: var(--line) solid var(--rule); border-radius: var(--r-2); display: flex; flex-direction: column; gap: var(--s-2); max-width: var(--w-read); }
+.wiki-saves-only { display: flex; flex-direction: column; gap: var(--s-3); max-width: var(--w-read); }
+.wiki-empty-links { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.wiki-side { display: flex; flex-direction: column; gap: var(--s-5); }
+.wiki-side-part { display: flex; flex-direction: column; gap: var(--s-2); }
+.wiki-side-part h2 { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.wiki-side-list { display: flex; flex-direction: column; gap: var(--s-1); }
+.wiki-side-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: var(--size-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-2); text-decoration: none; }
+.wiki-side-row:hover { background: var(--hover); }
+.wiki-side-row[aria-current="true"] { background: var(--sunken); font-weight: var(--fw-strong); }
+.wiki-side-name { overflow-wrap: anywhere; min-width: 0; }
+[data-review-scope][data-action-state="pending"] { opacity: 0.6; }
+.wiki-node:not(.is-selected) .wiki-sel-ring { display: none; }
 
 /* Home shares the library's typography, focus treatment and image loader. */
 .discover { margin-bottom: var(--s-6); }

@@ -22,12 +22,35 @@ import { lifeShow, type AllState, type BoardSummary, type ImageDims, type ItemDe
 
 export type Q = Record<string, string | undefined>;
 
+type NavSection = "wiki" | "boards" | "projects" | "agents" | "trail" | "none";
+type RailActive =
+  | "suggested"
+  | "kept"
+  | "tossed"
+  | "pages"
+  | "pending"
+  | "collect"
+  | "apps"
+  | "janitor"
+  | "handoffs"
+  | "none"
+  | { board: string }
+  | { agent: string }
+  | { project: string };
+type DockActive = "wiki" | "suggested" | "boards" | "review" | "none";
+
 export interface Ctx {
   base: string;
   csrf: string;
   now: number;
   /** The owner's handle: it reads "You" on his page. */
   owner: string;
+  /** Whether the active session belongs to the shelf owner (controls owner-only chrome links and counts). */
+  isOwner?: boolean | undefined;
+  /** Owner-only accurate pending Wiki review total (omitted for non-owners or when unavailable). */
+  wikiPendingCount?: number | undefined;
+  /** Current search query shown in the top bar. */
+  searchQ?: string | undefined;
   /** The page's own path and query (base included), for the no-script forms to come back to. */
   back: string;
   /** The current view's query, without the open item. */
@@ -112,9 +135,16 @@ const CHEV = `<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-
 const RAIL_MARKS = {
   inbox: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 9.5l1.6-5.2A1 1 0 0 1 4.6 3.5h6.8a1 1 0 0 1 1 .8L14 9.5V12a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2 9.5h3.5l1 1.5h3l1-1.5H14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
   kept: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8a.5.5 0 0 1 .5.5v10.6l-4.5-2.8-4.5 2.8V3a.5.5 0 0 1 .5-.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  bin: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  book: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.2A1.2 1.2 0 0 1 4.2 2H13v10.5H4.2A1.2 1.2 0 0 0 3 13.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3 13.7V3.2M5.5 5.2h5M5.5 7.8h4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  check: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  paper: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12.5 5.5V13a.8.8 0 0 1-.8.8H4.8A.8.8 0 0 1 4 13z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.5 2.5v3h3M6 8.2h4M6 10.7h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  connector: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 9.8l3.6-3.6M4.8 8.4l-1.3 1.3a2.2 2.2 0 1 0 3.1 3.1l1.3-1.3M8.1 5.1l1.3-1.3a2.2 2.2 0 1 1 3.1 3.1l-1.3 1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  transfer: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h9.5m0 0L10 3m2.5 2.5L10 8M13 10.5H3.5m0 0L6 8m-2.5 2.5L6 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   sort: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="5" height="4" rx="1" fill="currentColor"/><rect x="9" y="3" width="5" height="4" rx="1" fill="currentColor" opacity=".45"/><rect x="2" y="9" width="5" height="4" rx="1" fill="currentColor" opacity=".45"/><rect x="9" y="9" width="5" height="4" rx="1" fill="currentColor"/></svg>`,
   board: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="4.5" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 2.5h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
   project: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  menu: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 };
 
 // ---------------------------------------------------------------- words about an item
@@ -457,49 +487,131 @@ ${o.topics?.length ? `<span class="tags">${o.topics.map((t) => `<span class="tag
 const boardStack = (c: Ctx, b: BoardSummary, small = false) =>
   stack(c, { href: boardHref(c, b.board.id), name: b.board.name, count: b.board.itemCount, newCount: b.newCount, covers: b.covers, topics: small ? [] : b.topics, board: b.board.id, small });
 
-// ---------------------------------------------------------------- the shell
+// ---------------------------------------------------------------- the shared workspace frame
 
-function rail(c: Ctx, view: View): string {
+function rail(c: Ctx, active: RailActive): string {
   const cur = (on: boolean) => on ? ` aria-current="page"` : "";
+  const isBoard = (id: string) => typeof active === "object" && "board" in active && active.board === id;
+  const isAgent = (handle: string) => typeof active === "object" && "agent" in active && active.agent === handle;
+  const isProject = (key: string) => typeof active === "object" && "project" in active && active.project === key;
   const r = c.rail;
+  const isOwner = c.isOwner !== false;
   // Each row leads with its own picture, or a drawn mark when it has none: never an empty square.
   const row = (href: string, name: string, cover: ShelfItem | undefined, mark: string, count: string, on: boolean, extra = "") =>
     `<a class="rb" href="${esc(href)}"${cur(on)}${extra}>${cover && (imageOf(cover, c) || videoOf(cover, c)?.preview?.poster) ? `<span class="thumb" aria-hidden="true">${thumb(c, cover)}</span>` : `<span class="thumb mark" aria-hidden="true">${mark}</span>`}<span class="name">${esc(name)}</span><span class="cnt">${count}</span></a>`;
-  const allView = view.kind === "all" ? view : undefined;
   const boards = r.boards.map((b) => row(boardHref(c, b.board.id), b.board.name, b.covers[0], RAIL_MARKS.board,
     `${b.newCount ? `<span class="newn">${b.newCount}</span>` : ""}<span class="num">${b.board.itemCount}</span>`,
-    view.kind === "board" && view.board === b.board.id, ` data-board="${esc(b.board.id)}"`)).join("");
-  const projects = r.projects.map((p) => row(projectHref(c, p.key), p.key, p.covers[0], RAIL_MARKS.project, `<span class="num">${p.items}</span>`, view.kind === "project" && view.project === p.key)).join("");
-  return `<nav class="rail" aria-label="Boards, agents and projects">
+    isBoard(b.board.id), ` data-board="${esc(b.board.id)}"`)).join("");
+  const projects = r.projects.map((p) => row(projectHref(c, p.key), p.key, p.covers[0], RAIL_MARKS.project, `<span class="num">${p.items}</span>`, isProject(p.key))).join("");
+  const totalWaiting = c.agents.reduce((sum, a) => sum + (a.waiting || 0), 0);
+  const pendingBadge = isOwner && c.wikiPendingCount !== undefined && c.wikiPendingCount > 0
+    ? `<span class="newn" data-count="wiki-pending">${c.wikiPendingCount}</span>`
+    : "";
+  return `<nav class="rail" id="workspace-rail" aria-label="Boards, agents and projects">
+<div class="rail-head"><span>Menu</span>${button("quiet", "Close", { type: "button", size: "compact", cls: "rail-close", attrs: ' id="close-menu" hidden' })}</div>
 <h2>Shelf</h2>
-${row(link(c.base, { view: "all", state: "suggested" }), "New saves", undefined, RAIL_MARKS.inbox, `${r.counts.suggested ? `<span class="newn" data-count="suggested">${r.counts.suggested}</span>` : `<span class="num" data-count="suggested">0</span>`}`, !!allView && allView.state === "suggested")}
-${row(link(c.base, { view: "all", state: "kept" }), "Kept", undefined, RAIL_MARKS.kept, `<span class="num" data-count="kept">${r.counts.kept}</span>`, !!allView && allView.state === "kept")}
+${row(link(c.base, { view: "all", state: "suggested" }), "New saves", undefined, RAIL_MARKS.inbox, `${r.counts.suggested ? `<span class="newn" data-count="suggested">${r.counts.suggested}</span>` : `<span class="num" data-count="suggested">0</span>`}`, active === "suggested")}
+${row(link(c.base, { view: "all", state: "kept" }), "Kept", undefined, RAIL_MARKS.kept, `<span class="num" data-count="kept">${r.counts.kept}</span>`, active === "kept")}
+${row(link(c.base, { view: "all", kind: "page" }), "Research pages", undefined, RAIL_MARKS.book, "", active === "pages")}
+${row(link(c.base, { view: "all", state: "tossed" }), "Tossed", undefined, RAIL_MARKS.bin, `<span class="num" data-count="tossed">${r.counts.tossed}</span>`, active === "tossed")}
+${isOwner ? `<h2>Knowledge</h2>
+${row(`${c.base}/wiki?show=suggested`, "Pending reviews", undefined, RAIL_MARKS.check, pendingBadge, active === "pending")}
+${row(`${c.base}/collect`, "Collect", undefined, RAIL_MARKS.paper, "", active === "collect")}
+${row(`${c.base}/apps`, "Connected apps", undefined, RAIL_MARKS.connector, "", active === "apps")}` : ""}
 ${r.boards.length ? `<h2>Boards</h2>${boards}` : ""}
-${r.proposal ? row(link(c.base, { view: "janitor" }), "Janitor", undefined, RAIL_MARKS.sort, `<span class="newn">1 to answer</span>`, view.kind === "janitor") : ""}
-${c.agents.length ? `<h2>Agents</h2>${c.agents.map((a) => `<a class="rb ag" href="${esc(link(c.base, { agent: a.handle }))}"${cur(view.kind === "agent" && view.agent === a.handle)} data-agent="${esc(a.handle)}"${a.janitor ? " data-janitor" : ""}><span class="thumb" aria-hidden="true">${avatar(c, a.handle)}</span><span class="name">${esc(who(c, a.handle))}</span><span class="cnt">${a.waiting ? `<span class="newn" title="Handed to it, waiting">${a.waiting}</span>` : ""}</span></a>`).join("")}` : ""}
+<h2>Workspace</h2>
+${row(link(c.base, { view: "janitor" }), "Janitor", undefined, RAIL_MARKS.sort, r.proposal ? `<span class="newn">1 to answer</span>` : "", active === "janitor")}
+${row(link(c.base, { view: "handoffs" }), "Handoffs", undefined, RAIL_MARKS.transfer, totalWaiting ? `<span class="newn">${totalWaiting}</span>` : "", active === "handoffs")}
+${c.agents.length ? `<h2>Agents</h2>${c.agents.map((a) => `<a class="rb ag" href="${esc(link(c.base, { agent: a.handle }))}"${cur(isAgent(a.handle))} data-agent="${esc(a.handle)}"${a.janitor ? " data-janitor" : ""}><span class="thumb" aria-hidden="true">${avatar(c, a.handle)}</span><span class="name">${esc(who(c, a.handle))}</span><span class="cnt">${a.waiting ? `<span class="newn" title="Handed to it, waiting">${a.waiting}</span>` : ""}</span></a>`).join("")}` : ""}
 ${r.projects.length ? `<h2>Projects</h2>${projects}` : ""}
-<div class="rail-foot">${otherPlaces(c)}${signOut(c)}</div>
+<div class="rail-foot">${signOut(c)}</div>
 </nav>`;
 }
 
-/** Tossed and Connected apps: in the rail on a desktop, beside Sign out at the foot of the page on a phone. */
-const otherPlaces = (c: Ctx) => `<a class="quiet-link" href="${esc(link(c.base, { view: "all", state: "tossed" }))}">Tossed <span class="num" data-count="tossed">${c.rail.counts.tossed}</span></a>
-<a class="quiet-link" href="${esc(c.base)}/wiki">Wiki</a>
-<a class="quiet-link" href="${esc(c.base)}/collect">Collect</a>
-<a class="quiet-link" href="${esc(c.base)}/apps">Connected apps</a>`;
-
 const signOut = (c: Ctx) => `<form method="post" action="${esc(c.base)}/signout">${hidden("csrf", c.csrf)}${button("secondary", "Sign out", { size: "compact" })}</form>`;
 
-function bar(c: Ctx, view: View): string {
-  const section = view.kind === "projects" || view.kind === "project" ? "projects" : view.kind === "trail" ? "trail"
-    : view.kind === "agents" || view.kind === "handoffs" || view.kind === "agent" ? "agents" : "boards";
-  const q = view.kind === "all" ? view.q : "";
-  const tab = (key: string, label: string, href: string) => `<a href="${esc(href)}"${section === key ? ` aria-current="page"` : ""}>${label}</a>`;
+function bar(c: Ctx, current: NavSection, q: string): string {
+  const isOwner = c.isOwner !== false;
+  const tab = (key: NavSection, label: string, href: string) => `<a href="${esc(href)}"${current === key ? ` aria-current="page"` : ""}>${label}</a>`;
+  const tabs = [
+    ...(isOwner ? [tab("wiki", "Wiki", `${c.base}/wiki`)] : []),
+    tab("boards", "Boards", link(c.base, { view: "boards" })),
+    tab("projects", "Projects", link(c.base, { view: "projects" })),
+    tab("agents", "Agents", link(c.base, { view: "agents" })),
+    tab("trail", "Trail", link(c.base, { view: "trail" })),
+  ].join("");
   return `<header class="bar">
+<details class="menu-toggle" id="menu-toggle"><summary class="kit-button menu-btn" data-style="secondary" data-size="compact" aria-controls="workspace-rail">${RAIL_MARKS.menu}<span>Menu</span></summary></details>
 <a class="brand" href="${esc(c.base)}/">${MARK}<span>Tabor shelf</span></a>
 <form class="search" role="search" method="get" action="${esc(c.base)}/">${hidden("view", "all")}<label class="sr" for="q">Search the shelf</label>${SEARCH}<input id="q" name="q" type="search" value="${esc(q)}" placeholder="Search words or meaning" maxlength="500" aria-keyshortcuts="/"></form>
-<nav class="tabs" aria-label="Sections">${tab("boards", "Boards", `${c.base}/`)}${tab("projects", "Projects", link(c.base, { view: "projects" }))}${tab("agents", "Agents", link(c.base, { view: "agents" }))}${tab("trail", "Trail", link(c.base, { view: "trail" }))}</nav>
+<nav class="tabs" aria-label="Sections">${tabs}</nav>
 </header>`;
+}
+
+function mobileDock(c: Ctx, active: DockActive): string {
+  const isOwner = c.isOwner !== false;
+  const item = (key: DockActive, label: string, href: string, mark: string, badge = "") =>
+    `<a class="dock-item" href="${esc(href)}"${active === key ? ` aria-current="page"` : ""}><span class="dock-mark" aria-hidden="true">${mark}</span><span class="dock-label">${label}</span>${badge}</a>`;
+  const newBadge = c.rail.counts.suggested > 0 ? `<span class="newn dock-badge" data-count="suggested">${c.rail.counts.suggested}</span>` : "";
+  const pendingBadge = isOwner && c.wikiPendingCount !== undefined && c.wikiPendingCount > 0
+    ? `<span class="newn dock-badge" data-count="wiki-pending">${c.wikiPendingCount}</span>`
+    : "";
+  const items = isOwner
+    ? [
+      item("wiki", "Wiki", `${c.base}/wiki`, RAIL_MARKS.book),
+      item("suggested", "New saves", link(c.base, { view: "all", state: "suggested" }), RAIL_MARKS.inbox, newBadge),
+      item("boards", "Boards", link(c.base, { view: "boards" }), RAIL_MARKS.board),
+      item("review", "Review", `${c.base}/wiki?show=suggested`, RAIL_MARKS.check, pendingBadge),
+    ]
+    : [
+      item("suggested", "New saves", link(c.base, { view: "all", state: "suggested" }), RAIL_MARKS.inbox, newBadge),
+      item("boards", "Boards", link(c.base, { view: "boards" }), RAIL_MARKS.board),
+      item("none", "Projects", link(c.base, { view: "projects" }), RAIL_MARKS.project),
+      item("none", "Trail", link(c.base, { view: "trail" }), RAIL_MARKS.transfer),
+    ];
+  return `<nav class="dock" aria-label="Quick navigation">${items.join("")}</nav>`;
+}
+
+export interface WorkspaceOptions {
+  title: string;
+  body: string;
+  current: NavSection;
+  railActive: RailActive;
+  dockActive?: DockActive | undefined;
+  side?: string | undefined;
+  layoutCls?: string | undefined;
+  bodyClass: string;
+  mainAttrs?: string | undefined;
+  showKeys?: boolean | undefined;
+  extraHead?: string | undefined;
+  htmlAttrs?: string | undefined;
+}
+
+/** Shared authenticated workspace shell: one skip link, sticky header, collapsible rail, one <main>, optional <aside>, and mobile dock. */
+export function workspacePage(c: Ctx, opts: WorkspaceOptions): string {
+  const keys = opts.showKeys !== false ? keysLegend(opts.body) : "";
+  const toastRole = c.status ? "" : ` role="status"`;
+  const page = `<a class="skip" href="#main">Skip to the shelf</a>
+${bar(c, opts.current, c.searchQ ?? "")}
+<div class="layout${opts.layoutCls ?? ""}">
+${rail(c, opts.railActive)}
+<main id="main" tabindex="-1"${opts.mainAttrs ?? ""}>
+${c.notice ? `<p class="err" role="alert">${esc(c.notice)}</p>` : ""}
+${c.status ? `<p class="said" role="status">${esc(c.status)}</p>` : ""}
+${opts.body}
+${keys ? `<footer class="foot">${keys}</footer>` : ""}
+</main>
+${opts.side ?? ""}
+</div>
+${mobileDock(c, opts.dockActive ?? "none")}
+<div class="toast" id="toast"${toastRole} aria-live="polite" hidden><span id="toast-msg"></span>${button("secondary", "Undo", { type: "button", attrs: ` id="undo"` })}</div>`;
+  return layout(opts.title, page, {
+    base: c.base,
+    csrf: c.csrf,
+    bodyClass: opts.bodyClass,
+    ...(opts.extraHead ? { extraHead: opts.extraHead } : {}),
+    ...(opts.htmlAttrs ? { htmlAttrs: opts.htmlAttrs } : {}),
+  });
 }
 
 // ---------------------------------------------------------------- home: boards as stacks
@@ -559,19 +671,29 @@ function explore(c: Ctx, picks: HomeData["suggestions"]): string {
       `<a href="${esc(c.base)}/wiki?view=${v.toLowerCase()}">${v}</a>`).join("")}</nav>` : ""}</div>${entries}</section>`;
 }
 
+export function digestFailuresNotice(failures: Array<{ itemId: string; label: string }>): string {
+  if (!failures.length) return "";
+  return `<details class="digest-note"><summary>${CHEV}<span>${failures.length === 1 ? "1 video couldn't be read" : `${failures.length} videos couldn't be read`}</span></summary><p>The shelf tried three times. They're still saved; only the summary of what's said in them is missing.</p><ul>${failures.map((j) => `<li>${esc(j.label)}</li>`).join("")}</ul></details>`;
+}
+
+export function proposalBanner(c: Ctx, changes: SetChange[] | null): string {
+  const p = c.rail.proposal;
+  if (!p) return "";
+  return `<a class="janitor" href="${esc(link(c.base, { view: "janitor" }))}">
+<span class="jt"><span class="h">${esc(setTitle(c, changes, p.boards.length))}</span>${changes?.length ? `<span>${esc(changeSentence(changes))}</span>` : ""}<span class="meta">From ${esc(who(c, p.createdBy))}, ${when(p.createdAt, c.now)}</span></span>
+<span class="kit-button" data-style="secondary">See the changes</span></a>`;
+}
+
 function home(c: Ctx, h: HomeData): string {
   const r = c.rail;
-  const p = r.proposal;
-  const banner = p ? `<a class="janitor" href="${esc(link(c.base, { view: "janitor" }))}">
-<span class="jt"><span class="h">${esc(setTitle(c, h.changes, p.boards.length))}</span>${h.changes?.length ? `<span>${esc(changeSentence(h.changes))}</span>` : ""}<span class="meta">From ${esc(who(c, p.createdBy))}, ${when(p.createdAt, c.now)}</span></span>
-<span class="kit-button" data-style="secondary">See the changes</span></a>` : "";
+  const banner = proposalBanner(c, h.changes);
   const stacks = [
     stack(c, { href: link(c.base, { view: "all", state: "suggested" }), name: "New saves", count: r.counts.suggested, newCount: r.counts.suggested, covers: h.newCovers, loose: true }),
     ...r.boards.map((b) => boardStack(c, b)),
     stack(c, { href: link(c.base, { view: "all", state: "kept" }), name: "Everything kept", count: r.counts.kept, covers: h.keptCovers, loose: true }),
   ].join("\n");
   return `${h.firstRun ? firstRunCard(h.firstRun) : ""}
-${h.digestFailures.length ? `<details class="digest-note"><summary>${CHEV}<span>${h.digestFailures.length === 1 ? "1 video couldn't be read" : `${h.digestFailures.length} videos couldn't be read`}</span></summary><p>The shelf tried three times. They're still saved; only the summary of what's said in them is missing.</p><ul>${h.digestFailures.map((j) => `<li>${esc(j.label)}</li>`).join("")}</ul></details>` : ""}
+${digestFailuresNotice(h.digestFailures)}
 ${banner}
 ${intakeBanner(c, h.intake ?? [])}
 ${explore(c, h.suggestions)}
@@ -580,7 +702,7 @@ ${r.boards.length ? "" : `<p class="empty">No boards yet. When the janitor propo
 <div class="stacks">${stacks}</div>`;
 }
 
-function firstRunCard(setup: NonNullable<HomeData["firstRun"]>): string {
+export function firstRunCard(setup: { command: string | undefined; storage: string }): string {
   return `<section class="first-run" aria-labelledby="first-run-title">
 <h2 id="first-run-title">Your shelf is running</h2>
 <p>${esc(setup.storage)}</p>
@@ -653,30 +775,31 @@ interface AllExtras { savers: string[]; types: ItemType[]; sources: string[] }
 
 function allView(c: Ctx, view: Extract<View, { kind: "all" }>, d: WallData, x: AllExtras): string {
   const vc = d.dims ? { ...c, dims: d.dims } : c;
-  const base: Q = { view: "all", q: view.q || undefined, saver: view.saver || undefined, type: view.type || undefined, source: view.source || undefined };
+  const isPages = view.itemKind === "page";
+  const base: Q = { view: "all", kind: isPages ? "page" : undefined, q: view.q || undefined, saver: view.saver || undefined, type: view.type || undefined, source: view.source || undefined };
   const q: Q = { ...base, state: view.state || undefined, topic: view.topic || undefined };
-  const title = view.q ? `“${view.q}”` : STATE_TITLE[view.state];
+  const title = view.q ? `“${view.q}”` : isPages ? "Research pages" : STATE_TITLE[view.state];
   const filtering = !!(view.q || view.saver || view.type || view.topic || view.source);
   const shown = d.items.length;
-  const sub = shown === d.total ? plural(d.total, "item") : `Showing ${shown} of ${d.total}`;
-  const empty = filtering ? "Nothing matches." : view.state === "suggested" ? "Nothing to review. Agents' saves land here." : view.state === "kept" ? "Nothing kept yet." : view.state === "tossed" ? "Nothing tossed." : "Nothing on the shelf yet.";
+  const sub = shown === d.total ? plural(d.total, isPages ? "page" : "item") : `Showing ${shown} of ${d.total}`;
+  const empty = filtering ? "Nothing matches." : isPages ? "No research pages yet." : view.state === "suggested" ? "Nothing to review. Agents' saves land here." : view.state === "kept" ? "Nothing kept yet." : view.state === "tossed" ? "Nothing tossed." : "Nothing on the shelf yet.";
   const more = view.saver || view.type || view.source;
-  return `<div class="head"><div><h1>${esc(title)}</h1><p class="sub" data-shown>${esc(sub)}</p></div>${view.state === "suggested" || view.state === "" ? keepAll(c, d.items) : ""}</div>
+  return `<div class="head"><div><h1>${esc(title)}</h1><p class="sub" data-shown>${esc(sub)}</p></div>${!isPages && (view.state === "suggested" || view.state === "") ? keepAll(c, d.items) : ""}</div>
 <div class="filters">
-${seg("Show", (["suggested", "kept", "tossed", ""] as AllState[]).map((s) => ({ label: s === "" ? "All" : s === "suggested" ? "New" : STATE_TITLE[s], href: link(c.base, { ...base, state: s || undefined }), on: view.state === s, n: d.stateCounts?.[s] })))}
+${isPages ? "" : seg("Show", (["suggested", "kept", "tossed", ""] as AllState[]).map((s) => ({ label: s === "" ? "All" : s === "suggested" ? "New" : STATE_TITLE[s], href: link(c.base, { ...base, state: s || undefined }), on: view.state === s, n: d.stateCounts?.[s] })))}
 ${topicChips(c, d.topics, view.topic, q)}
 <details class="more-filters"${more ? " open" : ""}><summary>${CHEV}<span>More filters</span></summary>
-<form class="find" method="get" action="${esc(c.base)}/">${hidden("view", "all")}${view.q ? hidden("q", view.q) : ""}${view.state ? hidden("state", view.state) : ""}${view.topic ? hidden("topic", view.topic) : ""}
+<form class="find" method="get" action="${esc(c.base)}/">${hidden("view", "all")}${isPages ? hidden("kind", "page") : ""}${view.q ? hidden("q", view.q) : ""}${view.state ? hidden("state", view.state) : ""}${view.topic ? hidden("topic", view.topic) : ""}
 ${select("saver", "Saved by", "Saved by anyone", view.saver, x.savers.map((h) => [h, who(c, h)]))}
 ${select("type", "Type", "Any type", view.type, x.types.map((t) => [t, TYPE_NAMES[t][1]]))}
 <div class="field"><label class="sr" for="find-source">Source</label><input id="find-source" name="source" list="sources" value="${esc(view.source)}" placeholder="Any source" maxlength="100" spellcheck="false" autocapitalize="off"></div>
 <datalist id="sources">${x.sources.map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
-${button("secondary", "Filter")}${filtering ? `<a class="quiet-link" href="${esc(link(c.base, { view: "all", state: view.state || undefined }))}">Clear</a>` : ""}
+${button("secondary", "Filter")}${filtering ? `<a class="quiet-link" href="${esc(link(c.base, { view: "all", kind: isPages ? "page" : undefined, state: view.state || undefined }))}">Clear</a>` : ""}
 </form></details>
 </div>
 ${d.meaningUnavailable ? `<p class="meta">Matching words only right now.</p>` : ""}
-${d.subjects?.length ? `<nav aria-label="Matching subjects">${d.subjects.map(s => `<a class="quiet-link" href="${esc(c.base)}/wiki?subject=${encodeURIComponent(s.id)}">Explore ${esc(s.name)}</a>`).join(" · ")}</nav>` : ""}
-${shown ? wall(vc, d.items, d.lives, item => d.passages?.get(item.id)) : d.subjects?.length ? "" : `<p class="empty">${empty}</p>`}
+${c.isOwner !== false && d.subjects?.length ? `<nav aria-label="Matching subjects">${d.subjects.map(s => `<a class="quiet-link" href="${esc(c.base)}/wiki?subject=${encodeURIComponent(s.id)}">Explore ${esc(s.name)}</a>`).join(" · ")}</nav>` : ""}
+${shown ? wall(vc, d.items, d.lives, item => d.passages?.get(item.id)) : (c.isOwner !== false && d.subjects?.length) ? "" : `<p class="empty">${empty}</p>`}
 <p class="next" id="next" hidden><a href="${esc(c.back)}">Load the next batch</a></p>`;
 }
 
@@ -774,7 +897,7 @@ function intakeReport(c: Ctx, changes: IntakeChange[]): string {
 }
 
 /** Home's line while automated saves stand this week: how many, how many need evidence, and the way to the report. */
-function intakeBanner(c: Ctx, changes: IntakeChange[]): string {
+export function intakeBanner(c: Ctx, changes: IntakeChange[]): string {
   const open = intakeOpen(changes);
   if (!open.length) return "";
   const missing = open.filter((x) => x.needsEvidence).length;
@@ -957,11 +1080,49 @@ function pageTitle(c: Ctx, title: string, open: ItemDetail | null): string {
 /** Same DOM consumed by swapSide, without building a second copy of the wall. */
 export function panelPage(c: Ctx, view: Extract<View, { kind: "board" | "all" }>, boards: Pick<ShelfBoard, "id" | "name">[], open: ItemDetail | null): string | null {
   const title = view.kind === "board" ? boards.find(b => b.id === view.board)?.name
-    : view.q ? "Search" : STATE_TITLE[view.state];
+    : view.q ? "Search" : view.itemKind === "page" ? "Research pages" : STATE_TITLE[view.state];
   if (!title) return null;
   const side = open ? detail(c, open, link(c.base, c.q), boards) : "";
   return layout(pageTitle(c, title, open), `<div class="layout${open ? " has-panel" : ""}">${side}</div>`,
     { base: c.base, csrf: c.csrf, bodyClass: `page-shelf view-${view.kind}${open ? " item-open" : ""}` });
+}
+
+function sectionFor(view: View): NavSection {
+  switch (view.kind) {
+    case "home":
+    case "boards":
+    case "board": return "boards";
+    case "projects":
+    case "project": return "projects";
+    case "agents":
+    case "handoffs":
+    case "agent": return "agents";
+    case "trail": return "trail";
+    default: return "none";
+  }
+}
+
+function railActiveFor(view: View): RailActive {
+  switch (view.kind) {
+    case "board": return { board: view.board };
+    case "project": return { project: view.project };
+    case "agent": return { agent: view.agent };
+    case "handoffs": return "handoffs";
+    case "janitor": return "janitor";
+    case "all":
+      if (view.itemKind === "page") return "pages";
+      if (view.state === "suggested") return "suggested";
+      if (view.state === "kept") return "kept";
+      if (view.state === "tossed") return "tossed";
+      return "none";
+    default: return "none";
+  }
+}
+
+function dockActiveFor(view: View): DockActive {
+  if (view.kind === "home" || view.kind === "boards" || view.kind === "board") return "boards";
+  if (view.kind === "all" && view.state === "suggested" && !view.itemKind) return "suggested";
+  return "none";
 }
 
 export function libraryPage(c: Ctx, view: View, main: Main, open: ItemDetail | null): string {
@@ -970,7 +1131,7 @@ export function libraryPage(c: Ctx, view: View, main: Main, open: ItemDetail | n
   switch (main.kind) {
     case "home": body = home(c, main.data); break;
     case "board": body = boardView(c, main.view, main.data); title = main.data.board.name; break;
-    case "all": body = allView(c, main.view, main.data, main.extras); title = main.view.q ? "Search" : STATE_TITLE[main.view.state]; break;
+    case "all": body = allView(c, main.view, main.data, main.extras); title = main.view.q ? "Search" : main.view.itemKind === "page" ? "Research pages" : STATE_TITLE[main.view.state]; break;
     case "projects": body = projectsView(c, main.data); break;
     case "project": body = projectView(c, main.data); title = main.data.key; break;
     case "trail": body = trailView(c, main.only, main.days, main.data, main.intake); break;
@@ -982,18 +1143,16 @@ export function libraryPage(c: Ctx, view: View, main: Main, open: ItemDetail | n
   const close = link(c.base, c.q);
   const side = open ? detail(c, open, close, c.rail.boards.map(b => b.board)) : main.kind === "home" ? lately(c, main.data.lately) : "";
   const layoutCls = open ? " has-panel" : side ? " has-lately" : "";
-  const page = `<a class="skip" href="#main">Skip to the shelf</a>
-${bar(c, view)}
-<div class="layout${layoutCls}">
-${rail(c, view)}
-<main id="main" tabindex="-1"${main.kind === "all" ? ` data-list-state="${esc(main.view.state)}"` : ""}>
-${c.notice ? `<p class="err" role="alert">${esc(c.notice)}</p>` : ""}
-${c.status ? `<p class="said" role="status">${esc(c.status)}</p>` : ""}
-${body}
-<footer class="foot"><div class="foot-links">${otherPlaces(c)}${signOut(c)}</div>${keysLegend(body)}</footer>
-</main>
-${side}
-</div>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-msg"></span>${button("secondary", "Undo", { type: "button", attrs: ` id="undo"` })}</div>`;
-  return layout(pageTitle(c, title, open), page, { base: c.base, csrf: c.csrf, bodyClass: `page-shelf view-${main.kind}${open ? " item-open" : ""}` });
+  const ctx: Ctx = view.kind === "all" && view.q ? { ...c, searchQ: view.q } : c;
+  return workspacePage(ctx, {
+    title: pageTitle(ctx, title, open),
+    body,
+    current: sectionFor(view),
+    railActive: railActiveFor(view),
+    dockActive: dockActiveFor(view),
+    side,
+    layoutCls,
+    bodyClass: `page-shelf view-${main.kind}${open ? " item-open" : ""}`,
+    mainAttrs: main.kind === "all" ? ` data-list-state="${esc(main.view.state)}"` : "",
+  });
 }

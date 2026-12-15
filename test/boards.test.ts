@@ -359,12 +359,15 @@ test("page: a pending set shows as one card with names, intentions, counts and 3
     { name: "Empty", intention: "Nothing yet.", itemIds: [] },
   ], note: "Proposed from 5 kept items." }).proposal;
   const s = await h.session();
-  // Home carries a banner to the janitor's view; the set itself is read there.
-  const home = await (await h.req("/", { cookie: s.cookie })).text();
-  assert.match(home, /<a class="janitor" href="\/\?view=janitor">/);
+  // Root and Boards carry a banner to the janitor's view; the set itself is read there.
+  const root = await (await h.req("/", { cookie: s.cookie })).text();
+  assert.match(root, /<a class="janitor" href="\/\?view=janitor">/);
+  assert.doesNotMatch(root, /set v\d/);
+  const boardsBefore = await (await h.req("/?view=boards", { cookie: s.cookie })).text();
+  assert.match(boardsBefore, /<a class="janitor" href="\/\?view=janitor">/);
   // No boards yet: the banner says it's a first set, with no version number.
-  assert.match(home, /A first set of 2 boards/);
-  assert.doesNotMatch(home, /set v\d/);
+  assert.match(boardsBefore, /A first set of 2 boards/);
+  assert.doesNotMatch(boardsBefore, /set v\d/);
   const html = await (await h.req("/?view=janitor", { cookie: s.cookie })).text();
   assert.match(html, /class="proposal"/);
   assert.match(html, /A first set of 2 boards/);
